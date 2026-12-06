@@ -1,0 +1,29 @@
+# Unreal Engine - dossiers générés / régénérables
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+Build/
+Platforms/
+
+# Fichiers de projet générés par l'IDE
+.vs/
+.vscode/
+.idea/
+*.sln
+*.VC.db
+*.opensdf
+*.opendb
+*.sdf
+*.suo
+*.xcodeproj
+*.xcworkspace
+
+# Plugins : on garde les sources, pas les fichiers compilés
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+
+# Divers
+*.tmp
+.DS_Store
+Thumbs.db

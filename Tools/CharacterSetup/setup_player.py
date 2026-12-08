@@ -1,7 +1,8 @@
 """Remplace le mannequin du template par le personnage Mannequin_Medium_Clean.
 
 Cree /Game/Characters/Player/BS_Player_IdleWalkRun et ABP_Player (copie de ABP_Unarmed
-sur le squelette du personnage), puis les branche sur BP_TopDownCharacter.
+sur le squelette du personnage) et CR_Player_Proportions (reduit la tete a HEAD_SCALE),
+puis les branche sur BP_TopDownCharacter.
 
 Usage (editeur ferme sur ce projet) :
   UnrealEditor-Cmd.exe Freyport.uproject -run=pythonscript -script="<chemin absolu du projet>/Tools/CharacterSetup/setup_player.py"
@@ -29,6 +30,7 @@ CHAR_BP = "/Game/TopDown/Blueprints/BP_TopDownCharacter"
 
 WALK_SPEED = 250.0
 RUN_SPEED = 550.0
+HEAD_SCALE = 0.7  # tete du modele jugee trop grosse : reduite autour de l'os "head"
 MESH_SCALE = 0.82  # ~1,80 m, comme le mannequin du template (capsule inchangee)
 
 def anim(name):
@@ -82,6 +84,32 @@ except Exception:
 EAL.save_asset(bs_path, only_if_is_dirty=False)
 p("blendspace", bs_path, len(bs.get_editor_property("sample_data")), "samples")
 
+# --- Control Rig : proportions (taille de la tete) ---
+cr_path = DST + "/CR_Player_Proportions"
+if EAL.does_asset_exist(cr_path):
+    cr = EAL.load_asset(cr_path)
+else:
+    cr = unreal.ControlRigBlueprintFactory.create_new_control_rig_asset(cr_path)
+cr.set_preview_mesh(mesh)
+cr.get_hierarchy_controller().import_bones_from_asset(SKEL, "None", True, True, False, False)
+ctl = cr.get_controller_by_name("RigVMModel")
+for node in list(cr.get_default_model().get_nodes()):
+    ctl.remove_node_by_name(node.get_name(), False)
+ctl.add_unit_node_from_struct_path("/Script/ControlRig.RigUnit_BeginExecution", "Execute", unreal.Vector2D(0, 0), "BeginExecution")
+ctl.add_unit_node_from_struct_path("/Script/ControlRig.RigUnit_SetScale", "Execute", unreal.Vector2D(300, 0), "SetHeadScale")
+ctl.set_pin_default_value("SetHeadScale.Item.Type", "Bone", False)
+ctl.set_pin_default_value("SetHeadScale.Item.Name", "head", False)
+ctl.set_pin_default_value("SetHeadScale.Space", "LocalSpace", False)
+ctl.set_pin_default_value("SetHeadScale.Scale", "(X=%f,Y=%f,Z=%f)" % (HEAD_SCALE, HEAD_SCALE, HEAD_SCALE), False)
+ctl.add_link("BeginExecution.ExecuteContext", "SetHeadScale.ExecuteContext")
+# ABP_Unarmed lie une entree "Should Do IKTrace" de l'ancien rig : variable publique inutilisee
+if "ShouldDoIKTrace" not in [str(v.name) for v in cr.get_member_variables()]:
+    cr.add_member_variable("ShouldDoIKTrace", "bool", True, False, "False")
+unreal.BlueprintEditorLibrary.compile_blueprint(cr)
+EAL.save_asset(cr_path, only_if_is_dirty=False)
+p("control rig", cr_path, [n.get_node_path() for n in cr.get_default_model().get_nodes()])
+cr_class = BEL.generated_class(cr).get_path_name()
+
 # --- Anim Blueprint : copie de ABP_Unarmed sur le nouveau squelette ---
 abp_path = DST + "/ABP_Player"
 if EAL.does_asset_exist(abp_path):
@@ -112,11 +140,12 @@ for n in AL.get_nodes_of_class(abp, unreal.AnimGraphNode_Base, True):
         n.set_editor_property("node", st)
         p("blendspace node ->", n.get_editor_property("node").get_editor_property("blend_space").get_name())
     elif cls == "AnimGraphNode_ControlRig":
-        # Foot IK du mannequin UE : incompatible avec ce squelette -> neutralise
+        # Remplace le Foot IK du mannequin UE (incompatible) par CR_Player_Proportions
         st = n.get_editor_property("node")
-        st.set_editor_property("alpha", 0.0)
+        st.import_text('(ControlRigAssetReference=(BlueprintRigClass="%s",ControlRigAsset=None),Alpha=1.000000)' % cr_class)
+        st.set_editor_property("alpha", 1.0)
         n.set_editor_property("node", st)
-        p("control rig neutralise, alpha", n.get_editor_property("node").get_editor_property("alpha"))
+        p("control rig node", n.get_editor_property("node").export_text()[:160])
 
 BEL.compile_blueprint(abp)
 p("abp status", abp.get_editor_property("status"))

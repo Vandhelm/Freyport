@@ -1,0 +1,141 @@
+"""Construit /Game/Maps/Lvl_Medieval a partir de layout.py et des assets /Game/KayKit.
+
+Usage (apres import_kaykit.py, editeur ferme sur ce projet) :
+  UnrealEditor-Cmd.exe Freyport.uproject -run=pythonscript -script="Tools/LevelGen/build_level.py"
+"""
+import math
+import os
+import sys
+
+import unreal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import layout as L  # noqa: E402
+
+MAP_PATH = "/Game/Maps/Lvl_Medieval"
+TILES = "/Game/KayKit/Tiles/"
+OBJECTS = "/Game/KayKit/Objects/"
+FOLDERS = {"tile": "Terrain", "nature": "Nature"}
+
+actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+level_editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+
+
+def load_mesh(name):
+    path = (TILES if name.startswith("hex_") else OBJECTS) + name
+    mesh = unreal.EditorAssetLibrary.load_asset(path)
+    if mesh is None:
+        raise RuntimeError(f"Asset introuvable : {path} (lancer import_kaykit.py d'abord)")
+    return mesh
+
+
+def setup_collisions():
+    """Tuiles : collision exacte (complex as simple)."""
+    for folder in (TILES, OBJECTS):
+        for path in unreal.EditorAssetLibrary.list_assets(folder, recursive=False):
+            mesh = unreal.EditorAssetLibrary.load_asset(path)
+            if not isinstance(mesh, unreal.StaticMesh):
+                continue
+            name = mesh.get_name()
+            exact = name.startswith("hex_")
+            body = mesh.get_editor_property("body_setup")
+            flag = (unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE if exact
+                    else unreal.CollisionTraceFlag.CTF_USE_DEFAULT)
+            dirty = False
+            if body.get_editor_property("collision_trace_flag") != flag:
+                body.set_editor_property("collision_trace_flag", flag)
+                dirty = True
+            if dirty:
+                unreal.EditorAssetLibrary.save_loaded_asset(mesh)
+
+
+def spawn_mesh(mesh, loc, yaw, scale, folder, label):
+    actor = actors.spawn_actor_from_class(unreal.StaticMeshActor, loc, unreal.Rotator(0, 0, yaw))
+    comp = actor.static_mesh_component
+    comp.set_static_mesh(mesh)
+    comp.set_mobility(unreal.ComponentMobility.STATIC)
+    actor.set_actor_scale3d(unreal.Vector(scale, scale, scale))
+    actor.set_folder_path(folder)
+    actor.set_actor_label(label)
+    return actor
+
+
+def spawn(cls, loc, rot=None, folder="Monde", label=None):
+    actor = actors.spawn_actor_from_class(cls, loc, rot or unreal.Rotator(0, 0, 0))
+    actor.set_folder_path(folder)
+    if label:
+        actor.set_actor_label(label)
+    return actor
+
+
+def main():
+    setup_collisions()
+    # regeneration : on recharge le level existant et on le vide
+    if unreal.EditorAssetLibrary.does_asset_exist(MAP_PATH) and level_editor.load_level(MAP_PATH):
+        actors.destroy_actors(actors.get_all_level_actors())
+    elif not level_editor.new_level(MAP_PATH, False):
+        raise RuntimeError("Impossible de creer le level")
+
+    meshes = {}
+    placements = L.build_layout()
+    counts = {}
+    for p in placements:
+        name = p["asset"]
+        mesh = meshes.get(name) or meshes.setdefault(name, load_mesh(name))
+        x, y = L.to_world(p["q"], p["r"])
+        x += p.get("dx", 0.0)
+        y += p.get("dy", 0.0)
+        if p["kind"] == "tile":
+            z, folder = -L.TILE_HEIGHT, FOLDERS["tile"]
+        else:
+            z, folder = 0.0, FOLDERS["nature"]
+        counts[name] = counts.get(name, 0) + 1
+        spawn_mesh(mesh, unreal.Vector(x, y, z), p["yaw"], L.SCALE * p.get("scale", 1.0),
+                   folder, f"{name}_{counts[name]:03d}")
+
+    # ---------- Eclairage / ambiance ----------
+    sun = spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 3000),
+                unreal.Rotator(0, -42, 35), "Eclairage", "Soleil")
+    sun_comp = sun.get_component_by_class(unreal.DirectionalLightComponent)
+    sun_comp.set_editor_property("atmosphere_sun_light", True)
+    sun_comp.set_editor_property("intensity", 8.0)
+    sun_comp.set_mobility(unreal.ComponentMobility.MOVABLE)
+    spawn(unreal.SkyAtmosphere, unreal.Vector(0, 0, 0), folder="Eclairage", label="Atmosphere")
+    sky = spawn(unreal.SkyLight, unreal.Vector(0, 0, 2000), folder="Eclairage", label="SkyLight")
+    sky_comp = sky.get_component_by_class(unreal.SkyLightComponent)
+    sky_comp.set_mobility(unreal.ComponentMobility.MOVABLE)
+    sky_comp.set_editor_property("real_time_capture", True)
+    spawn(unreal.ExponentialHeightFog, unreal.Vector(0, 0, -500), folder="Eclairage", label="Brume")
+    spawn(unreal.VolumetricCloud, unreal.Vector(0, 0, 0), folder="Eclairage", label="Nuages")
+    ppv = spawn(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), folder="Eclairage",
+                label="PostProcess")
+    ppv.set_editor_property("unbound", True)
+
+    # ---------- Gameplay ----------
+    sx, sy = L.to_world(*L.PLAYER_START_CELL)
+    spawn(unreal.PlayerStart, unreal.Vector(sx, sy, 120), unreal.Rotator(0, 0, 180),
+          "Gameplay", "PlayerStart")
+
+    extent = L.HEX * (L.RADIUS + 1)
+    nav = spawn(unreal.NavMeshBoundsVolume, unreal.Vector(0, 0, 0), folder="Gameplay",
+                label="NavMeshBounds")
+    # la brush par defaut fait 200 uu de cote
+    nav.set_actor_scale3d(unreal.Vector(extent / 100.0, extent / 100.0, 20.0))
+    b_origin, b_extent = nav.get_actor_bounds(False)
+    unreal.log(f"[LevelGen] NavMeshBounds extent={b_extent}")
+    recasts = [a for a in actors.get_all_level_actors() if isinstance(a, unreal.RecastNavMesh)]
+    unreal.log(f"[LevelGen] RecastNavMesh existants : {len(recasts)}")
+    for recast in recasts:
+        recast.set_editor_property("runtime_generation", unreal.RuntimeGenerationType.DYNAMIC)
+
+    # zone de mort sous l'ile (si le joueur tombe du bord)
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    settings = world.get_world_settings()
+    settings.set_editor_property("kill_z", -3000.0)
+
+    if not level_editor.save_current_level():
+        raise RuntimeError("Echec de la sauvegarde du level")
+    unreal.log(f"[LevelGen] {len(placements)} placements -> {MAP_PATH} ({counts})")
+
+
+main()

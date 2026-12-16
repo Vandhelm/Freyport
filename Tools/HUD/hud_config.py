@@ -11,7 +11,6 @@ COMPONENTS_DIR = ROOT + "/Components"
 
 RESOURCE_PILL = COMPONENTS_DIR + "/WBP_HUD_ResourcePill"
 MENU_BUTTON = COMPONENTS_DIR + "/WBP_HUD_MenuButton"
-UNLOCK_CARD = COMPONENTS_DIR + "/WBP_HUD_UnlockCard"
 HUD_WIDGET = ROOT + "/WBP_HUD"
 HUD_ACTOR = ROOT + "/BP_FreyportHUD"
 
@@ -34,19 +33,13 @@ def generated_class(asset_path):
 # --- palette (sRGB hex, alpha 0-255) ----------------------------------------------
 TEXT = "#FFFFFF"
 TEXT_OUTLINE = "#2A1E3A"
-PILL_BACKGROUND = ("#1E1B2E", 150)       # dark translucent, like the carry counters
+PILL_BACKGROUND = ("#1E1B2E", 150)       # default pill colour: dark translucent
 MONEY_BACKGROUND = ("#2FA84F", 235)      # green money pill
-CARD_BACKGROUND = "#FFFFFF"
-CARD_TITLE = "#3B2F52"
-CARD_OUTLINE = "#E3DDF0"
 
 MENU_BUTTONS = [
     # (widget name, icon, colour)
     ("SettingsButton", "Settings", "#9B5CF6"),
-    ("ShopButton", "Shop", "#3B82F6"),
-    ("FarmButton", "Farm", "#14B8A6"),
     ("UpgradeButton", "Upgrade", "#22C55E"),
-    ("WorkersButton", "Workers", "#EAB308"),
 ]
 
 # --- sizes (Slate units at 1080p) ------------------------------------------------
@@ -60,4 +53,3 @@ BUTTON_ICON = 50
 BUTTON_LIP = 6                           # darker "3D" edge under each button
 BUTTON_SPACING = 12
 BUTTON_CORNER = 18
-CARD_WIDTH = 150

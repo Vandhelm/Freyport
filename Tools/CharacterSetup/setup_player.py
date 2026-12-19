@@ -1,8 +1,8 @@
 """Remplace le mannequin du template par le personnage Mannequin_Medium_Clean.
 
-Cree /Game/Characters/Player/BS_Player_IdleWalkRun et ABP_Player (copie de ABP_Unarmed
-sur le squelette du personnage) et CR_Player_Proportions (reduit la tete a HEAD_SCALE),
-puis les branche sur BP_TopDownCharacter.
+Cree /Game/Characters/Player/BS_Player_Locomotion et ABP_Player (copie de ABP_Unarmed
+sur le squelette du personnage), CR_Player_Proportions (reduit la tete a HEAD_SCALE),
+puis les branche sur BP_TopDownCharacter (avec un angle de sol marchable releve).
 
 Usage (editeur ferme sur ce projet) :
   UnrealEditor-Cmd.exe Freyport.uproject -run=pythonscript -script="<chemin absolu du projet>/Tools/CharacterSetup/setup_player.py"
@@ -28,8 +28,7 @@ SRC_ABP = "/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed"
 SRC_BS = "/Game/Characters/Mannequins/Anims/Unarmed/BS_Idle_Walk_Run"
 CHAR_BP = "/Game/TopDown/Blueprints/BP_TopDownCharacter"
 
-WALK_SPEED = 250.0
-RUN_SPEED = 550.0
+WALKABLE_FLOOR_ANGLE = 55.0  # les rebords biseautes des chemins font 45-50 deg (defaut 44,8)
 HEAD_SCALE = 0.7  # tete du modele jugee trop grosse : reduite autour de l'os "head"
 MESH_SCALE = 0.82  # ~1,80 m, comme le mannequin du template (capsule inchangee)
 
@@ -43,46 +42,48 @@ mesh = EAL.load_asset(MESH)
 skel = EAL.load_asset(SKEL)
 EAL.make_directory(DST)
 
-# --- Blend space idle / marche / course (memes axes que le template) ---
-bs_path = DST + "/BS_Player_IdleWalkRun"
-if EAL.does_asset_exist(bs_path):
-    bs = EAL.load_asset(bs_path)  # relance : on met a jour l'asset existant
-else:
-    f = unreal.BlendSpaceFactoryNew()
-    f.set_editor_property("target_skeleton", skel)
-    bs = tools.create_asset("BS_Player_IdleWalkRun", DST, unreal.BlendSpace, f)
-src_bs = EAL.load_asset(SRC_BS)
-params = []
-for i, sp in enumerate(src_bs.get_editor_property("blend_parameters")):
-    np_ = unreal.BlendParameter()
-    for k in ("display_name", "min", "max", "grid_num", "snap_to_grid", "wrap_input"):
-        np_.set_editor_property(k, sp.get_editor_property(k))
-    params.append(np_)
-bs.set_editor_property("blend_parameters", params)
-rows = [(0.0, anim("Rig_Medium_General_Idle_A")),
-        (WALK_SPEED, anim("Rig_Medium_MovementBasic_Walking_A")),
-        (RUN_SPEED, anim("Rig_Medium_MovementBasic_Running_A"))]
-samples = []
-for speed, a in rows:
-    for d in range(-180, 181, 45):
-        s = unreal.BlendSample()
-        s.set_editor_property("animation", a)
-        s.set_editor_property("sample_value", unreal.Vector(float(d), speed, 0.0))
-        s.set_editor_property("rate_scale", 1.0)
-        samples.append(s)
-bs.set_editor_property("sample_data", samples)
-# l'axe Speed du template s'arrete a 600 : on garde
-try:
-    bs.set_editor_property("target_weight_interpolation_speed_per_sec", src_bs.get_editor_property("target_weight_interpolation_speed_per_sec"))
-except Exception as e:
-    p("interp", e)
-bs.modify()
-try:
-    bs.call_method("ValidateSampleData")
-except Exception:
-    pass
+# --- Blend space idle / marche / course ---
+# Une blend space n'est utilisable qu'avec sa triangulation (BlendSpaceData), que seul
+# l'editeur de blend space calcule : creee ou modifiee en Python, elle reste vide et le
+# personnage passe en T-pose. On duplique donc celle du template (deja triangulee) sur
+# notre squelette avec le retarget IK, puis on ne change que ses animations : les
+# positions des echantillons (directions x vitesses 0 / 300 / 600) restent identiques.
+bs_path = DST + "/BS_Player_Locomotion"
+TMP = DST + "/Tmp"
+if not EAL.does_asset_exist(bs_path):
+    # retarget ne sait ni ecraser un asset ni reprendre le nom d'un asset supprime : il ne
+    # sert qu'a la creation ; une relance met seulement a jour les animations ci-dessous
+    src_mesh = EAL.load_asset("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple")
+
+    def make_rig(name, skm):
+        rig = tools.create_asset(name, TMP, unreal.IKRigDefinition, unreal.IKRigDefinitionFactory())
+        unreal.IKRigController.get_controller(rig).set_skeletal_mesh(skm)
+        return rig
+
+    rtg = tools.create_asset("RTG_Tmp", TMP, unreal.IKRetargeter, unreal.IKRetargetFactory())
+    rtg_ctl = unreal.IKRetargeterController.get_controller(rtg)
+    rtg_ctl.set_ik_rig(unreal.RetargetSourceOrTarget.SOURCE, make_rig("IK_TmpSource", src_mesh))
+    rtg_ctl.set_ik_rig(unreal.RetargetSourceOrTarget.TARGET, make_rig("IK_TmpTarget", mesh))
+    unreal.IKRetargetBatchOperation.duplicate_and_retarget(
+        [EAL.find_asset_data(SRC_BS)], src_mesh, mesh, rtg,
+        search="BS_Idle_Walk_Run", replace="BS_Player_Locomotion",
+        target_path=DST, include_referenced_assets=False)
+    EAL.delete_directory(TMP)
+
+bs = EAL.load_asset(bs_path)
+if bs is None or bs.get_skeleton() != skel:
+    raise RuntimeError("blend space non creee sur le squelette du personnage")
+by_speed = {0.0: anim("Rig_Medium_General_Idle_A"),
+            300.0: anim("Rig_Medium_MovementBasic_Walking_A"),
+            600.0: anim("Rig_Medium_MovementBasic_Running_A")}
+samples = list(bs.get_editor_property("sample_data"))
+for smp in samples:
+    smp.set_editor_property("animation", by_speed[smp.get_editor_property("sample_value").y])
+# NEVER : une notification ferait recalculer (et vider) la triangulation hors de l'editeur
+NO_NOTIFY = unreal.PropertyAccessChangeNotifyMode.NEVER
+bs.set_editor_property("sample_data", samples, NO_NOTIFY)
 EAL.save_asset(bs_path, only_if_is_dirty=False)
-p("blendspace", bs_path, len(bs.get_editor_property("sample_data")), "samples")
+p("blendspace", bs_path, bs.get_skeleton().get_name(), len(samples), "samples")
 
 # --- Control Rig : proportions (taille de la tete) ---
 cr_path = DST + "/CR_Player_Proportions"
@@ -128,6 +129,8 @@ for n in AL.get_nodes_of_class(abp, unreal.AnimGraphNode_Base, True):
     cls = type(n).__name__
     owner = n.get_outer().get_name()
     if cls == "AnimGraphNode_SequencePlayer":
+        if owner not in seq_map:
+            continue  # noeud ajoute ailleurs (ex. pose de portage de la ferme) : on n'y touche pas
         st = n.get_editor_property("node")
         name, loop = seq_map[owner]
         st.set_editor_property("sequence", anim(name))
@@ -151,6 +154,11 @@ BEL.compile_blueprint(abp)
 p("abp status", abp.get_editor_property("status"))
 EAL.save_asset(abp_path, only_if_is_dirty=False)
 
+# ancienne blend space (creee en Python, sans triangulation -> T-pose en marche)
+OLD_BS = DST + "/BS_Player_IdleWalkRun"
+if EAL.does_asset_exist(OLD_BS):
+    EAL.delete_asset(OLD_BS)
+
 # --- Character ---
 char_bp = EAL.load_asset(CHAR_BP)
 gen = BEL.generated_class(char_bp)
@@ -161,6 +169,8 @@ m.set_editor_property("anim_class", BEL.generated_class(abp))
 m.set_editor_property("relative_location", unreal.Vector(0, 0, -96.0))
 m.set_editor_property("relative_rotation", unreal.Rotator(roll=0.0, pitch=0.0, yaw=-90.0))
 m.set_editor_property("relative_scale3d", unreal.Vector(MESH_SCALE, MESH_SCALE, MESH_SCALE))
+mv = cdo.get_editor_property("character_movement")
+mv.set_editor_property("walkable_floor_angle", WALKABLE_FLOOR_ANGLE)  # met aussi a jour WalkableFloorZ
 BEL.compile_blueprint(char_bp)
 p("char status", char_bp.get_editor_property("status"))
 cdo = unreal.get_default_object(BEL.generated_class(char_bp))

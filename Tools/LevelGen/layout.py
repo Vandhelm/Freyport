@@ -57,18 +57,8 @@ def line(start, k, n):
     return [(q + dq * i, r + dr * i) for i in range(n)]
 
 
-def build_layout():
-    rng = random.Random(SEED)
-    cells = [(q, r) for q in range(-RADIUS, RADIUS + 1)
-             for r in range(-RADIUS, RADIUS + 1) if dist(q, r) <= RADIUS]
-    occupied = {}   # cellule -> raison (road / mountain)
-    out = []
-
-    def prop(asset, cell, yaw=0.0, jitter=0.0, scale=1.0):
-        out.append({"asset": asset, "q": cell[0], "r": cell[1], "yaw": yaw,
-                    "kind": "prop", "jitter": jitter, "scale": scale})
-
-    # ---------- Routes ----------
+def road_links():
+    """Cellule de route -> angles (deg, repere Unreal) des bords relies par la route."""
     paths = [
         [(1, 0)] + line((1, 1), 0, 8),                    # chemin principal -> est
         line((4, 1), 2, 5),                               # vers le nord-ouest
@@ -83,6 +73,22 @@ def build_layout():
             links.setdefault(b, set()).add(60 * dir_index(b, a))
     # la route principale quitte l'ile vers l'est
     links[(8, 1)].add(0)
+    return links
+
+
+def build_layout():
+    rng = random.Random(SEED)
+    cells = [(q, r) for q in range(-RADIUS, RADIUS + 1)
+             for r in range(-RADIUS, RADIUS + 1) if dist(q, r) <= RADIUS]
+    occupied = {}   # cellule -> raison (road / mountain)
+    out = []
+
+    def prop(asset, cell, yaw=0.0, jitter=0.0, scale=1.0):
+        out.append({"asset": asset, "q": cell[0], "r": cell[1], "yaw": yaw,
+                    "kind": "prop", "jitter": jitter, "scale": scale})
+
+    # ---------- Routes ----------
+    links = road_links()
     for c, edges in links.items():
         name, yaw = match(ROAD_TILES, edges)
         variant = "_detail" if rng.random() < 0.35 else ""

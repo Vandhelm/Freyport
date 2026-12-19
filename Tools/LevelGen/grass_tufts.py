@@ -326,7 +326,7 @@ def seg_dist(px, py, ax, ay, bx, by):
     return math.hypot(px - ax - vx * t, py - ay - vy * t)
 
 
-def object_boxes(actors):
+def object_boxes(actors, margin=OBJECT_MARGIN):
     """XY boxes of every mesh placed on the island (plots, shelves, props...)."""
     boxes = []
     for a in actors:
@@ -334,6 +334,8 @@ def object_boxes(actors):
             continue
         for comp in a.get_components_by_class(unreal.MeshComponent):
             if isinstance(comp, unreal.InstancedStaticMeshComponent):
+                continue
+            if isinstance(comp, unreal.StaticMeshComponent) and comp.static_mesh is None:
                 continue
             lo, hi = comp.get_local_bounds()
             xf = comp.get_world_transform()
@@ -346,13 +348,23 @@ def object_boxes(actors):
                         ys.append(p.y)
             if max(xs) - min(xs) > 3000 or max(ys) - min(ys) > 3000:
                 continue
-            boxes.append((min(xs) - OBJECT_MARGIN, min(ys) - OBJECT_MARGIN,
-                          max(xs) + OBJECT_MARGIN, max(ys) + OBJECT_MARGIN))
+            boxes.append((min(xs) - margin, min(ys) - margin,
+                          max(xs) + margin, max(ys) + margin))
     return boxes
 
 
-def scatter_points(actors):
-    rng = random.Random(SEED)
+def meadow_density(x, y):
+    """Touffes groupees en prairies plus ou moins denses (0..1)."""
+    n = (math.sin(x * 0.0021 + 1.3) * math.cos(y * 0.0017 - 0.4)
+         + 0.6 * math.sin((x + y) * 0.0049 + 2.1) + 0.4 * math.cos((x - y) * 0.0083))
+    return max(0.0, min(1.0, 0.55 + 0.3 * n))
+
+
+def free_points(actors, spacing, seed, density=meadow_density, margin=OBJECT_MARGIN,
+                road_clear=ROAD_CLEAR, rim_keep=RIM_KEEP):
+    """Jittered grid of free spots on the island lawn: off roads, mountains, the
+    island rim and every object placed on the island. Returns (x, y, rng)."""
+    rng = random.Random(seed)
     island = {(q, r) for q in range(-L.RADIUS, L.RADIUS + 1)
               for r in range(-L.RADIUS, L.RADIUS + 1) if L.dist(q, r) <= L.RADIUS}
     mountains = {(p["q"], p["r"]) for p in L.build_layout()
@@ -367,18 +379,39 @@ def scatter_points(actors):
 
     bucket = 400.0
     grid = {}
-    for b in object_boxes(actors):
+    for b in object_boxes(actors, margin):
         for gx in range(int(b[0] // bucket), int(b[2] // bucket) + 1):
             for gy in range(int(b[1] // bucket), int(b[3] // bucket) + 1):
                 grid.setdefault((gx, gy), []).append(b)
 
-    def density(x, y):          # touffes groupees en prairies plus ou moins denses
-        n = (math.sin(x * 0.0021 + 1.3) * math.cos(y * 0.0017 - 0.4)
-             + 0.6 * math.sin((x + y) * 0.0049 + 2.1) + 0.4 * math.cos((x - y) * 0.0083))
-        return max(0.0, min(1.0, 0.55 + 0.3 * n))
+    ext = L.HEX * (L.RADIUS + 1)
+    pts = []
+    steps = int(2 * ext / spacing)
+    for i in range(steps):
+        for j in range(steps):
+            x = -ext + (i + rng.random()) * spacing
+            y = -ext + (j + rng.random()) * spacing
+            if rng.random() > density(x, y):
+                continue
+            cell = axial_round(x, y)
+            if cell not in island or cell in mountains:
+                continue
+            cx, cy = L.to_world(*cell)
+            if not inside_hex(x - cx, y - cy, rim_keep if cell in border else 1.0):
+                continue
+            if any(seg_dist(x, y, *sg) < road_clear for sg in roads.get(cell, ())):
+                continue
+            if any(b[0] <= x <= b[2] and b[1] <= y <= b[3]
+                   for b in grid.get((int(x // bucket), int(y // bucket)), ())):
+                continue
+            pts.append((x, y))
+    return pts, rng
 
+
+def scatter_points(actors):
     shape_names = list(SHAPES)
     shape_weights = [SHAPES[k]["weight"] for k in shape_names]
+    spots, rng = free_points(actors, SPACING, SEED)
 
     def tint(x, y):             # plaques d'herbe seche et d'herbe tendre
         n = (math.sin(x * 0.0031 + 0.7) * math.cos(y * 0.0026 + 1.9)
@@ -390,29 +423,8 @@ def scatter_points(actors):
             return "Fresh"
         return "Green"
 
-    ext = L.HEX * (L.RADIUS + 1)
-    pts = []
-    steps = int(2 * ext / SPACING)
-    for i in range(steps):
-        for j in range(steps):
-            x = -ext + (i + rng.random()) * SPACING
-            y = -ext + (j + rng.random()) * SPACING
-            if rng.random() > density(x, y):
-                continue
-            cell = axial_round(x, y)
-            if cell not in island or cell in mountains:
-                continue
-            cx, cy = L.to_world(*cell)
-            if not inside_hex(x - cx, y - cy, RIM_KEEP if cell in border else 1.0):
-                continue
-            if any(seg_dist(x, y, *s) < ROAD_CLEAR for s in roads.get(cell, ())):
-                continue
-            if any(b[0] <= x <= b[2] and b[1] <= y <= b[3]
-                   for b in grid.get((int(x // bucket), int(y // bucket)), ())):
-                continue
-            shape = rng.choices(shape_names, shape_weights)[0]
-            pts.append((x, y, rng.uniform(0, 360), rng.uniform(0.85, 1.3), shape, tint(x, y)))
-    return pts
+    return [(x, y, rng.uniform(0, 360), rng.uniform(0.85, 1.3),
+             rng.choices(shape_names, shape_weights)[0], tint(x, y)) for x, y in spots]
 
 
 def spawn_tufts(meshes, tints):

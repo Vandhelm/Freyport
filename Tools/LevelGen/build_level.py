@@ -11,6 +11,7 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import layout as L  # noqa: E402
+import water  # noqa: E402
 
 MAP_PATH = "/Game/Maps/Lvl_Medieval"
 TILES = "/Game/KayKit/Tiles/"
@@ -92,6 +93,8 @@ def main():
         counts[name] = counts.get(name, 0) + 1
         spawn_mesh(mesh, unreal.Vector(x, y, z), p["yaw"], L.SCALE * p.get("scale", 1.0),
                    folder, f"{name}_{counts[name]:03d}")
+
+    water.spawn_water()
 
     # ---------- Eclairage / ambiance ----------
     sun = spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 3000),

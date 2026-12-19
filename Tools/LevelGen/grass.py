@@ -1,5 +1,6 @@
-"""Painted grass on the hex tiles: colour patches, blade strokes, wind gusts
-rolling over the meadow, and brown earth cliffs with a grass rim on the sides.
+"""Painted grass on the hex tiles: colour patches, wind gusts
+rolling over the meadow, painted clover clumps, scalloped yellow flower
+patches, and brown earth cliffs with a grass rim on the sides.
 
 M_Grass becomes the parent of the KayKit "Green" tile material instance, so every
 hex tile (plain and road) picks it up without touching the meshes or the level.
@@ -31,7 +32,7 @@ MASKS = unreal.MaterialSamplerType.SAMPLERTYPE_MASKS
 
 def import_textures():
     tasks = []
-    for name in ("T_Grass_Blades", "T_Grass_Noise"):
+    for name in ("T_Grass_Clover", "T_Grass_Noise"):
         png = os.path.abspath(os.path.join(PNG_DIR, name + ".png"))
         if not os.path.isfile(png):
             if lib.does_asset_exist(f"{TEX_DIR}/{name}"):
@@ -47,7 +48,7 @@ def import_textures():
     if tasks:
         unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
     out = []
-    for name in ("T_Grass_Blades", "T_Grass_Noise"):
+    for name in ("T_Grass_Clover", "T_Grass_Noise"):
         tex = lib.load_asset(f"{TEX_DIR}/{name}")
         tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
         tex.set_editor_property("srgb", False)
@@ -57,7 +58,7 @@ def import_textures():
 
 
 def grass_material():
-    blades_tex, noise_tex = import_textures()
+    clover_tex, noise_tex = import_textures()
     path = f"{MAT_DIR}/{MAT_NAME}"
     if lib.does_asset_exist(path):
         mat = lib.load_asset(path)
@@ -109,11 +110,12 @@ def grass_material():
     grass = lerp(g.color("GrassDark", (0.012, 0.10, 0.03), -1700, -450),
                  g.color("GrassLight", (0.065, 0.30, 0.035), -1700, -350), tint, -1500, -350)
 
-    blades = sample(blades_tex, g.op(Div, xy, g.const(300.0, -2600, 140), -2400, 100), -2200, 100)
-    shade = lerp(g.const(0.62, -1700, 80), g.const(1.35, -1700, 140), blades, -1500, 100)
-    # lerp(0.78, 1.2, blade) : sombre entre les brins, clair sur les pointes
-    blade_amt = g.scalar("BladeContrast", 1.0, -1500, 220)
-    shade = lerp(g.const(1.0, -1350, 60), shade, blade_amt, -1250, 100)
+    # trefles peints : grappes de feuilles rondes au bord festonne
+    clover = sample(clover_tex, g.op(Div, xy, g.scalar("CloverScale", 520.0, -2600, 140),
+                                     -2400, 100), -2200, 100)
+    shade = lerp(g.const(0.55, -1700, 80), g.const(1.3, -1700, 140), clover, -1500, 100)
+    clover_amt = g.scalar("CloverContrast", 1.0, -1500, 220)
+    shade = lerp(g.const(1.0, -1350, 60), shade, clover_amt, -1250, 100)
     grass = g.op(Mul, grass, shade, -1100, -250)
 
     # ---------- rafales : une onde claire qui traverse la prairie ----------
@@ -125,6 +127,28 @@ def grass_material():
     gust = g.op(Mul, gust, g.scalar("WindGust", 0.22, -1400, 660), -1250, 560)
     gust_col = g.op(Mul, grass, g.color("GustTint", (1.25, 1.25, 0.8), -1250, 440), -1100, 440)
     grass = lerp(grass, gust_col, gust, -950, -100)
+
+    # ---------- plaques de fleurs jaunes, bord festonne par les trefles ----------
+    f_uv = g.op(Add, g.op(Div, xy, g.scalar("FlowerPatchScale", 4200.0, -2600, 1500), -2400, 1460),
+                g.vec2(0.37, 0.71, -2600, 1600), -2200, 1500)
+    f_noise = sample(noise_tex, f_uv, -2000, 1500)
+    edge = g.op(Mul, g.op(Sub, clover, g.const(0.5, -1850, 1620), -1700, 1580, "R", ""),
+                g.const(0.22, -1700, 1680), -1550, 1600)
+    f_raw = g.op(Add, g.op(Sub, f_noise, g.scalar("FlowerThreshold", 0.80, -1850, 1500),
+                           -1700, 1480, "G", ""), edge, -1400, 1500)
+    flowers = sat(g.op(Mul, f_raw, g.const(30.0, -1400, 1600), -1250, 1500), -1100, 1500)
+    flowers = g.op(Mul, flowers, g.scalar("FlowerAmount", 1.0, -1100, 1600), -950, 1500)
+    f_col = lerp(g.color("FlowerDark", (0.45, 0.30, 0.02), -1250, 1300),
+                 g.color("FlowerLight", (0.85, 0.68, 0.12), -1250, 1380), clover, -1050, 1340)
+    grass = lerp(grass, f_col, flowers, -800, -100)
+
+    # ---------- petits points clairs (feuilles et fleurs isolees) ----------
+    dots = sample(noise_tex, g.op(Div, xy, g.const(650.0, -2600, 1800), -2400, 1760), -2200, 1760)
+    dots = sat(g.op(Mul, g.op(Sub, dots, g.scalar("SpeckleThreshold", 0.9, -2050, 1880),
+                              -1900, 1780, "B", ""), g.const(14.0, -1900, 1880), -1750, 1780),
+               -1600, 1780)
+    grass = lerp(grass, g.color("SpeckleColor", (0.45, 0.62, 0.10), -1600, 1680), dots,
+                 -650, -100)
 
     # ---------- flancs : terre brune en strates, rebord d'herbe ondule ----------
     side_uv_x = g.op(Div, g.op(Add, mask(xy, -2600, 860, r=True), mask(xy, -2600, 920, g=True),
@@ -182,3 +206,6 @@ def apply_to_tiles(mat):
 
 if __name__ == "__main__":
     apply_to_tiles(grass_material())
+    # ancienne texture de brins, remplacee par les trefles
+    if lib.does_asset_exist(f"{TEX_DIR}/T_Grass_Blades"):
+        lib.delete_asset(f"{TEX_DIR}/T_Grass_Blades")

@@ -11,6 +11,7 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import layout as L  # noqa: E402
+import ambience  # noqa: E402
 import water  # noqa: E402
 import grass_tufts  # noqa: E402
 
@@ -116,6 +117,7 @@ def main():
     ppv = spawn(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), folder="Eclairage",
                 label="PostProcess")
     ppv.set_editor_property("unbound", True)
+    ambience.apply()
 
     # ---------- Gameplay ----------
     sx, sy = L.to_world(*L.PLAYER_START_CELL)

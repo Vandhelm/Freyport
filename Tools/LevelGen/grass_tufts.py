@@ -56,7 +56,7 @@ SHAPES = {
 # Teintes (instances de M_GrassTuft) : parametres surcharges
 TINTS = {
     "Green": {},
-    "Fresh": {"GrassLight": (0.16, 0.48, 0.04), "TipTint": (1.0, 1.3, 0.6)},
+    "Fresh": {"GrassLight": (0.09, 0.38, 0.05), "TipTint": (1.0, 1.3, 0.6)},
     "Dry":   {"TipTint": (1.9, 1.5, 0.3), "TipShade": 1.2},
 }
 SPACING = 38.0              # pas de la grille de semis (uu)
@@ -245,8 +245,8 @@ def tuft_material():
     clumps = sample(g.op(Div, xy, g.const(900.0, -2600, -60), -2400, -100), -2200, -100)
     tint = g.op(Add, patches, clumps, -2000, -250, "R", "G")
     tint = sat(g.op(Sub, tint, g.const(0.5, -2000, -150), -1850, -250), -1700, -250)
-    grass = lerp(g.color("GrassDark", (0.03, 0.17, 0.012), -1700, -450),
-                 g.color("GrassLight", (0.13, 0.40, 0.025), -1700, -350), tint, -1500, -350)
+    grass = lerp(g.color("GrassDark", (0.012, 0.10, 0.03), -1700, -450),
+                 g.color("GrassLight", (0.065, 0.30, 0.035), -1700, -350), tint, -1500, -350)
     root_tip = lerp(g.scalar("RootShade", 0.3, -1700, 300), g.scalar("TipShade", 1.05, -1700, 380),
                     h, -1500, 340)
     per_inst = g.node(unreal.MaterialExpressionPerInstanceRandom, -1700, 500)

@@ -18,6 +18,9 @@ import bushes  # noqa: E402
 import cliff_lip  # noqa: E402
 import nature_scatter  # noqa: E402
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ArtDirection"))
+import outlines  # noqa: E402
+
 MAP_PATH = "/Game/Maps/Lvl_Medieval"
 TILES = "/Game/KayKit/Tiles/"
 OBJECTS = "/Game/KayKit/Objects/"
@@ -124,6 +127,7 @@ def main():
                 label="PostProcess")
     ppv.set_editor_property("unbound", True)
     ambience.apply()
+    outlines.add_to_post_process(outlines.make_material())
 
     # ---------- Gameplay ----------
     sx, sy = L.to_world(*L.PLAYER_START_CELL)

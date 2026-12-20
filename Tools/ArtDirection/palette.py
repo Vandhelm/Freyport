@@ -20,7 +20,10 @@ ROCK = "#7E93C9"        # rocks, mountains: periwinkle, cool against the warm la
 LEAF = "#14B8A6"        # tree crowns: saturated teal, bluer than the lawn so trees stand out
 LEAF_DARK = "#0B7F86"   # dark tree crowns
 TRUNK = "#A4512E"       # trunks, dark wood
-SAND = "#D9C29E"        # dirt roads and shop floor: soft, big surfaces must stay calm
+SAND = "#D9C29E"        # dirt roads: soft, big surfaces must stay calm
+FLOOR_WOOD = "#B8743E"  # shop floor planks: a mid caramel brown, darker than the shelf planks
+FLOOR_WOOD_DARK = "#AA6936"  # second plank tint, barely different: the floor must stay calm
+FLOOR_GAP = "#8A4F2B"   # joints between the floor planks
 SKY_HAZE = "#9FD8FF"    # distant fog
 PALE_GREY = "#8A94A6"   # painted metal (trash bin): mid cool grey
 

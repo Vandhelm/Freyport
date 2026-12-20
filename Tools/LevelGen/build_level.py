@@ -119,6 +119,7 @@ def main():
             shop_floor.paint(actor, floor_mat)
 
     water.spawn_water()
+    shop_floor.seams(floor_mat)
     # touffes : apres les props, pour eviter arbres et rochers
     cliff_lip.main()
     nature_scatter.main()

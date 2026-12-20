@@ -9,9 +9,9 @@
                                         BP_CropPlot read the player pawn every frame), the
                                         menu controller
 /Game/Maps/Lvl_MainMenu                 map that uses BP_MainMenuGameMode, with MenuCamera
-                                        looking at the island; BP_MainMenuController streams
-                                        Lvl_Medieval in at runtime (streaming it in the editor
-                                        crashes the navigation system)
+                                        looking at the island; BP_MainMenuController loads
+                                        Lvl_MenuBackdrop (see build_menu_backdrop.py) as a
+                                        level instance at runtime
 
 Usage (editor closed on this project):
   UnrealEditor-Cmd.exe Freyport.uproject -run=pythonscript -script="<project>/Tools/MainMenu/create_main_menu.py"

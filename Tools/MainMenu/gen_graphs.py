@@ -1,6 +1,6 @@
 """Writes the Blueprint nodes of the title screen, in the graph editor clipboard format:
   main_menu_widget_graph.t3d      WBP_MainMenu: PLAY -> Open Level Lvl_Medieval, QUIT -> Quit Game
-  main_menu_controller_graph.t3d  BP_MainMenuController: BeginPlay -> Load Level Instance Lvl_Medieval -> Create WBP_MainMenu -> Add to Viewport
+  main_menu_controller_graph.t3d  BP_MainMenuController: BeginPlay -> Load Level Instance Lvl_MenuBackdrop -> Create WBP_MainMenu -> Add to Viewport
 
 Usage: python gen_graphs.py, copy a file to the clipboard, click the EventGraph and press Ctrl+V
 (compile WBP_MainMenu after pasting its layout first, so PlayButton and QuitButton exist).
@@ -47,7 +47,7 @@ for i, (btn, y) in enumerate((("PlayButton", 0), ("QuitButton", 250))):
         ]))
 open(os.path.join(HERE, "main_menu_widget_graph.t3d"), "w", newline="\r\n").write("\n".join(out) + "\n")
 
-# ---- controller graph: BeginPlay -> Load Level Instance Lvl_Medieval -> Create WBP_MainMenu -> Add to Viewport
+# ---- controller graph: BeginPlay -> Load Level Instance Lvl_MenuBackdrop -> Create WBP_MainMenu -> Add to Viewport
 WCLS = "/Script/UMGEditor.WidgetBlueprintGeneratedClass'/Game/UI/MainMenu/WBP_MainMenu.WBP_MainMenu_C'"
 bt, le, lt, ce, ct, cself, cret, sp, ae, aself = (g() for _ in range(10))
 out = [
@@ -58,7 +58,7 @@ out = [
         "FunctionReference=(MemberParent=\"/Script/CoreUObject.Class'/Script/Engine.LevelStreamingDynamic'\",MemberName=\"LoadLevelInstance\")"], [
         pin(le, "execute", "exec", links=[("K2Node_Event_0", bt)]),
         pin(lt, "then", "exec", True, links=[("K2Node_CreateWidget_0", ce)]),
-        pin(g(), "LevelName", "string", extra='DefaultValue="/Game/Maps/Lvl_Medieval",'),
+        pin(g(), "LevelName", "string", extra='DefaultValue="/Game/Maps/Lvl_MenuBackdrop",'),
     ]),
     node("K2Node_Self", "K2Node_Self_0", 450, 250, [], [
         pin(sp, "self", "object", True, links=[("K2Node_CreateWidget_0", cself)])]),

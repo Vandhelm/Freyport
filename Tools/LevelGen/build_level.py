@@ -16,6 +16,7 @@ import water  # noqa: E402
 import grass_tufts  # noqa: E402
 import bushes  # noqa: E402
 import cliff_lip  # noqa: E402
+import nature_scatter  # noqa: E402
 
 MAP_PATH = "/Game/Maps/Lvl_Medieval"
 TILES = "/Game/KayKit/Tiles/"
@@ -102,6 +103,7 @@ def main():
     # touffes : apres les props, pour eviter arbres et rochers
     cliff_lip.main()
     bushes.main()
+    nature_scatter.main()
     grass_tufts.main()
 
     # ---------- Eclairage / ambiance ----------

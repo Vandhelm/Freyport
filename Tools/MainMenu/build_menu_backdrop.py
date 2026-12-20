@@ -1,7 +1,8 @@
 """Builds /Game/Maps/Lvl_MenuBackdrop, the scenery behind the title screen.
 
 A copy of Lvl_Medieval (terrain, nature, water, lighting) without the shop: shelves,
-checkout, trash bin, customer spawner and navigation are removed, the empty plots too, and
+checkout, trash bin, customer spawner and navigation are removed, the empty plots and the land
+for sale (folder Expansions) too, and
 planted fields fill the cells the shelves stood on. BP_MainMenuController loads it as a
 level instance at runtime.
 
@@ -37,13 +38,16 @@ def main():
     actors = eas.get_all_level_actors()
     shop_spots = []
     planted, empty = [], []
+    for_sale = [a for a in actors if str(a.get_folder_path()).startswith("Expansions")]   # land for sale
     for a in actors:
+        if a in for_sale:
+            continue
         cls = a.get_class().get_name()
         if cls.startswith("BP_Shelf_"):
             shop_spots.append(a.get_actor_location())
         if cls == "BP_CropPlot_C":
             (empty if "Empty" in a.get_actor_label() else planted).append(a)
-    gone = [a for a in actors if a.get_class().get_name().startswith(REMOVE_CLASSES)] + empty
+    gone = [a for a in actors if a.get_class().get_name().startswith(REMOVE_CLASSES)] + empty + for_sale
     for a in empty:
         shop_spots.append(a.get_actor_location())
     for a in gone:

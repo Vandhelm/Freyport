@@ -9,8 +9,10 @@ same brown earth cliffs on the sides, under a wooden rim instead of a grass one.
   storages stand out), fine joints, a barely different tint per plank, almost no grain
 - sides: the earth strata of M_Grass
 - seams: the KayKit tiles are rounded along their edges, which leaves a small groove where
-  two tiles meet. On the lawn the grass hides it; between two floor tiles a thin flat strip
-  ("ShopFloorSeams", same world-space material) fills it, so the planks run on.
+  two tiles meet. On the lawn the grass hides it; on the floor, flat strips ("ShopFloorSeams")
+  fill it: across the edge between two floor tiles, and up to the edge on the floor side
+  everywhere else (lawn, road, cliff). They use MI_ShopFloorTop, which forces the plank top
+  whatever the normal, so the planks run on.
 
 build_level.py calls paint() on the floor tiles, then seams(). To repaint the material alone, in the
 open editor (Output Log, Cmd):
@@ -40,9 +42,13 @@ PLANK_L = 900.0               # plank length (uu, along X): few end joints
 GAP_HALF = 1.2                # half width of a joint (uu)
 
 MESH_DIR = "/Game/Environment/Meshes"
-SEAM_MESH = "SM_ShopFloorSeam"
+TOP_MI = "MI_ShopFloorTop"
+SEAM_MESH = "SM_ShopFloorSeam"    # across an edge shared by two floor tiles
+EDGE_MESH = "SM_ShopFloorEdge"    # floor side of an edge with the lawn, a road or the cliff
 SEAM_LABEL = "ShopFloorSeams"
 SEAM_HALF_WIDTH = 16.0        # the tile edges are rounded over ~12 uu on each side
+EDGE_OVER = 1.5               # the edge strip reaches just past the edge, over the gap
+SEAM_EXTRA = 6.0              # strips a little longer than a side, to close the corners
 SEAM_Z = 0.3
 
 lib = unreal.EditorAssetLibrary
@@ -165,6 +171,8 @@ def floor_material():
     nz = mask(n, -1150, 700, b=True)
     is_top = sat(g.op(Mul, g.op(Sub, nz, g.const(0.6, -1000, 780), -850, 700),
                       g.const(5.0, -850, 780), -700, 700), -550, 700)
+    is_top = g.op(unreal.MaterialExpressionMax, is_top, g.scalar("ForceTop", 0.0, -550, 800),
+                  -450, 760)
     side = lerp(dirt, rim_col, rim, -1100, 960)
     base = lerp(side, top, is_top, -300, 300)
     mel.connect_material_property(base, "", MP.MP_BASE_COLOR)
@@ -189,37 +197,63 @@ def paint(actor, mat):
         raise RuntimeError(f"{actor.get_actor_label()}: no '{GRASS_SLOT}' material to swap")
 
 
-def seam_mesh():
-    """Flat strip along one hex side, centred on the edge midpoint, side along Y."""
-    half_len = L.HEX / math.sqrt(3) / 2
-    w = SEAM_HALF_WIDTH
-    verts = [(-w, -half_len, 0.0), (w, -half_len, 0.0), (w, half_len, 0.0), (-w, half_len, 0.0)]
-    uvs = [(v[0] / 100.0, v[1] / 100.0) for v in verts]
-    normals = [(0.0, 0.0, 1.0)] * 4
-    path = meshgen.write_obj(SEAM_MESH, verts, uvs, normals, [(0, 1, 2), (0, 2, 3)],
-                             double_sided=True)
-    return meshgen.import_obj(path, MESH_DIR, SEAM_MESH)
+def strip_mesh(name, x0, x1):
+    """Flat strip along one hex side, from x0 to x1 across it (+X towards the neighbour)."""
+    half_len = L.HEX / math.sqrt(3) / 2 + SEAM_EXTRA
+    # top and bottom faces apart (not double_sided): merged on import, their opposite normals
+    # would cancel out and the strip would shade like a cliff side
+    quad = [(x0, -half_len), (x1, -half_len), (x1, half_len), (x0, half_len)]
+    verts = [(x, y, 0.0) for x, y in quad] + [(x, y, -0.5) for x, y in quad]
+    uvs = [(x / 100.0, y / 100.0) for x, y in quad] * 2
+    normals = [(0.0, 0.0, 1.0)] * 4 + [(0.0, 0.0, -1.0)] * 4
+    tris = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7)]
+    path = meshgen.write_obj(name, verts, uvs, normals, tris)
+    return meshgen.import_obj(path, MESH_DIR, name)
+
+
+def top_instance(mat):
+    """M_ShopFloor forced to its plank top, for the flat strips."""
+    path = f"{MAT_DIR}/{TOP_MI}"
+    if lib.does_asset_exist(path):
+        mi = lib.load_asset(path)
+    else:
+        mi = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            TOP_MI, MAT_DIR, unreal.MaterialInstanceConstant,
+            unreal.MaterialInstanceConstantFactoryNew())
+    mel.set_material_instance_parent(mi, mat)
+    mel.set_material_instance_scalar_parameter_value(mi, "ForceTop", 1.0)
+    mel.update_material_instance(mi)
+    lib.save_loaded_asset(mi)
+    return mi
 
 
 def seams(mat):
-    """Fills the groove along every edge shared by two floor tiles."""
-    mesh = seam_mesh()
-    mesh.set_material(0, mat)
-    lib.save_loaded_asset(mesh)
+    """Fills the groove along every side of the floor tiles."""
+    mi = top_instance(mat)
+    meshes = {}
+    for key, name, x0, x1 in (("seam", SEAM_MESH, -SEAM_HALF_WIDTH, SEAM_HALF_WIDTH),
+                              ("edge", EDGE_MESH, -SEAM_HALF_WIDTH, EDGE_OVER)):
+        m = strip_mesh(name, x0, x1)
+        m.set_material(0, mi)
+        lib.save_loaded_asset(m)
+        meshes[key] = m
     floor = set(L.SHOP_DOORS)
-    xforms = []
+    xforms = {"seam": [], "edge": []}
     for cell in floor:
         cx, cy = L.to_world(*cell)
-        for k, (dq, dr) in enumerate(L.DIRS[:3]):      # each shared edge once
-            if (cell[0] + dq, cell[1] + dr) not in floor:
+        for k, (dq, dr) in enumerate(L.DIRS):
+            shared = (cell[0] + dq, cell[1] + dr) in floor
+            if shared and k >= 3:          # an edge shared by two floor tiles: once
                 continue
             a = math.radians(60 * k)
-            xforms.append(unreal.Transform(
+            xforms["seam" if shared else "edge"].append(unreal.Transform(
                 unreal.Vector(cx + math.cos(a) * L.HEX / 2, cy + math.sin(a) * L.HEX / 2, SEAM_Z),
                 unreal.Rotator(0, 0, 60 * k), unreal.Vector(1, 1, 1)))
     holder = meshgen.spawn_holder(SEAM_LABEL, "Terrain")
-    meshgen.add_hism(holder, "Seams", mesh, mat, xforms, cast_shadow=False, cull=0)
-    unreal.log(f"[LevelGen] {len(xforms)} floor seams")
+    for key in ("seam", "edge"):
+        meshgen.add_hism(holder, key.capitalize() + "s", meshes[key], mi, xforms[key],
+                         cast_shadow=False, cull=0)
+    unreal.log(f"[LevelGen] floor strips: {len(xforms['seam'])} seams, {len(xforms['edge'])} edges")
 
 
 if __name__ == "__main__":

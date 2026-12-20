@@ -22,7 +22,7 @@ LEAF_DARK = "#0B7F86"   # dark tree crowns
 TRUNK = "#A4512E"       # trunks, dark wood
 SAND = "#EBC284"        # dirt roads
 SKY_HAZE = "#9FD8FF"    # distant fog
-PALE_GREY = "#B3BBC9"   # light painted metal (trash bin): cool grey, never dark
+PALE_GREY = "#8A94A6"   # painted metal (trash bin): mid cool grey
 
 
 def srgb_to_linear(c):

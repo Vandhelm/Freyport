@@ -1,25 +1,39 @@
-"""Layout du level medieval (sans dependance a Unreal).
+"""Layout of the medieval level (no Unreal dependency).
 
-Grille hexagonale en coordonnees axiales (q, r). Les angles sont exprimes dans le
-repere Unreal (degres, 0 = +X, 90 = +Y, sens du yaw). Chaque tuile hex KayKit fait
-2 m de plat a plat ; le tout est mis a l'echelle par SCALE.
+Hex grid in axial coordinates (q, r). Angles are in the Unreal frame (degrees, 0 = +X, 90 = +Y,
+yaw direction). A KayKit hex tile is 2 m flat to flat, scaled by SCALE.
 
-build_layout() renvoie une liste de placements :
-    {"asset": nom, "q": q, "r": r, "yaw": deg, "z": offset_z, "kind": "tile"|"prop"}
+The island reads like a little market town, seen from the game camera (screen up = world +X +Y):
+
+            back lawn
+    [Checkout][Carrot][Corn][Tomato][Pumpkin][Strawberry][Potato]   shop: one plank floor
+  <=================== market street ===========================    customers come in from the left
+            [bed  ]  [carrot][corn ][tomato][pumpkin][strawb.][potato]   first plot of each crop
+                         lane (the player walks between the rows)
+                     [carrot][corn ][tomato][pumpkin][strawb.][potato]   more plots later
+
+Each crop has its column: its shelf right above the street, its plots right below, so the player
+carries the harvest straight up across the street. The town grows from the left (the entrance and
+the checkout) to the right, one crop at a time (progression.py), then onto the land for sale
+(expansions.py).
+
+Columns and rows: cell(k, j) is column k (left to right on screen) and row j (0 = the street,
++1 the shop, -1 the first plots, -2 the lane, -3 the second plots, +2 the back lawn).
+
+build_layout() returns a list of placements:
+    {"asset": name, "q": q, "r": r, "yaw": deg, "z": offset_z, "kind": "tile"|"prop"}
 """
 import random
 
-SCALE = 8.0 / 3.0           # 1 tuile = 5,33 m de plat a plat (2/3 de la taille initiale)
-HEX = 200.0 * SCALE         # distance entre centres voisins (uu)
+SCALE = 8.0 / 3.0           # 1 tile = 5.33 m flat to flat
+HEX = 200.0 * SCALE         # distance between neighbouring centres (uu)
 TILE_HEIGHT = 100.0 * SCALE
-RADIUS = 3                  # rayon de l'ile (en tuiles), autour de CENTER
-CENTER = (2, 4)             # cellule centrale : entre le magasin et les parcelles
 SEED = 1207
 
-# Directions voisines : index k -> angle 60*k (repere Unreal)
+# Neighbour directions: index k -> angle 60*k (Unreal frame)
 DIRS = [(1, 0), (0, 1), (-1, 1), (-1, 0), (0, -1), (1, -1)]
 
-# Bords relies par la route pour chaque tuile, a yaw 0 (repere Unreal).
+# Sides joined by the road for each tile, at yaw 0 (Unreal frame).
 ROAD_TILES = {
     "A": {0}, "B": {0, 180}, "C": {0, 60}, "D": {0, 120},
     "E": {0, 60, 180}, "F": {0, 180, 300}, "G": {0, 120, 240},
@@ -27,6 +41,28 @@ ROAD_TILES = {
     "K": {0, 60, 120, 180}, "L": {60, 120, 180, 240, 300},
     "M": {0, 60, 120, 180, 240, 300},
 }
+
+# cell(k, j): one step right on screen is (-1, +1), one step up is (0, +1)
+ORIGIN = (5, 1)             # cell(0, 0): the street in front of the checkout
+
+
+def cell(k, j):
+    return (ORIGIN[0] - k, ORIGIN[1] + k + j)
+
+
+def column_row(c):
+    k = ORIGIN[0] - c[0]
+    return k, c[1] - ORIGIN[1] - k
+
+
+SHOP_ROW, STREET_ROW, FIRST_ROW, LANE_ROW, SECOND_ROW, BACK_ROW = 1, 0, -1, -2, -3, 2
+FIRST_COLUMN, LAST_COLUMN = -1, 7          # -1: the entrance; 7: lawn past the last crop
+STREET_END = 6                              # the street stops at the last shelf
+# corners left out so the island is not a plain parallelogram
+CUT = {(-1, BACK_ROW), (7, BACK_ROW), (6, BACK_ROW), (7, SECOND_ROW), (-1, SECOND_ROW)}
+
+ISLAND = {cell(k, j) for k in range(FIRST_COLUMN, LAST_COLUMN + 1)
+          for j in range(SECOND_ROW, BACK_ROW + 1) if (k, j) not in CUT}
 
 
 def dist(q, r):
@@ -38,15 +74,16 @@ def to_world(q, r):
 
 
 def on_island(q, r):
-    return dist(q - CENTER[0], r - CENTER[1]) <= RADIUS
+    return (q, r) in ISLAND
 
 
 def island_cells():
-    cq, cr = CENTER
-    return [(q, r) for q in range(cq - RADIUS, cq + RADIUS + 1)
-            for r in range(cr - RADIUS, cr + RADIUS + 1) if on_island(q, r)]
+    return sorted(ISLAND)
 
 
+# bounding hexagon (navmesh, scatter grids): the middle of the island and how far it reaches
+CENTER = cell(3, 0)
+RADIUS = max(dist(q - CENTER[0], r - CENTER[1]) for q, r in ISLAND)
 CENTER_WORLD = to_world(*CENTER)
 
 
@@ -56,59 +93,39 @@ def dir_index(a, b):
 
 
 def match(pieces, needed):
-    """Trouve (piece, yaw) dont les bords tournes == needed."""
+    """Finds (piece, yaw) whose turned sides == needed."""
     for name, edges in pieces.items():
         for k in range(6):
             yaw = 60 * k
             if {(e + yaw) % 360 for e in edges} == needed:
                 return name, yaw
-    raise ValueError(f"Aucune piece pour {sorted(needed)}")
+    raise ValueError(f"No piece for {sorted(needed)}")
 
 
-def line(start, k, n):
-    q, r = start
-    dq, dr = DIRS[k]
-    return [(q + dq * i, r + dr * i) for i in range(n)]
+ROAD_EXIT = cell(FIRST_COLUMN, STREET_ROW)  # left end: the customers come in here
+EXIT_ANGLE = 300                             # the street leaves the island towards the left
 
-
-ROAD_EXIT = (5, 1)          # bord est : les clients arrivent par la
-
-# Cellule d'un meuble du magasin -> cellule de route voisine dont la route entre dans la
-# sienne (une impasse vers le meuble) : les clients ne marchent que sur la route, le point
-# ou ils se servent est pose au bout de cette impasse (voir store_layout.py).
-SHOP_DOORS = {
-    (0, 4): (0, 3),     # Carrot
-    (1, 3): (1, 2),     # Corn
-    (2, 4): (2, 3),     # Pumpkin
-    (1, 5): (1, 4),     # Tomato
-    (-1, 4): (0, 3),    # caisse
-}
+# Shop cell -> the street cell in front of it (its door): the customers only walk on the road
+# and on the shop floor; where they serve themselves is set by store_layout.py.
+SHOP_COLUMNS = range(0, STREET_END + 1)      # 0 is the checkout, then one shelf per crop
+SHOP_DOORS = {cell(k, SHOP_ROW): cell(k, STREET_ROW) for k in SHOP_COLUMNS}
 
 
 def road_links():
-    """Cellule de route -> angles (deg, repere Unreal) des bords relies par la route."""
-    paths = [
-        line((1, 1), 0, 7),                               # chemin principal -> est
-        line((4, 1), 2, 5),                               # vers le magasin (nord-ouest)
-        line((0, 5), 3, 2),                               # sous le magasin
-        line((2, 1), 2, 3),                               # devant Corn, Carrot et la caisse
-    ]
+    """Road cell -> angles (deg, Unreal frame) of the sides joined by the road."""
+    street = [cell(k, STREET_ROW) for k in range(FIRST_COLUMN, STREET_END + 1)]
     links = {}
-    for p in paths:
-        p = [c for c in p if on_island(*c)]
-        for a, b in zip(p, p[1:]):
-            links.setdefault(a, set()).add(60 * dir_index(a, b))
-            links.setdefault(b, set()).add(60 * dir_index(b, a))
-    # la route principale quitte l'ile vers l'est
-    links[ROAD_EXIT].add(0)
-    # une impasse vers chaque meuble du magasin
+    for a, b in zip(street, street[1:]):
+        links.setdefault(a, set()).add(60 * dir_index(a, b))
+        links.setdefault(b, set()).add(60 * dir_index(b, a))
+    links[ROAD_EXIT].add(EXIT_ANGLE)
     for shop, door in SHOP_DOORS.items():
         links[door].add(60 * dir_index(door, shop))
     return links
 
 
 def build_layout():
-    """Ile plate : des routes et de l'herbe, sans relief ni arbres."""
+    """Flat island: the street and lawn, no relief and no trees."""
     rng = random.Random(SEED)
     out = []
     links = road_links()
@@ -120,7 +137,7 @@ def build_layout():
     for q, r in island_cells():
         if (q, r) in links:
             continue
-        if (q, r) in SHOP_DOORS:      # sol du magasin : tuile simple, peinte en plancher
+        if (q, r) in SHOP_DOORS:      # shop floor: plain tile, painted as planks
             out.append({"asset": "hex_forest", "q": q, "r": r, "yaw": 0, "kind": "tile",
                         "floor": True})
             continue
@@ -129,4 +146,5 @@ def build_layout():
     return out
 
 
-PLAYER_START_CELL = (2, 1)
+TRASH_CELL = cell(FIRST_COLUMN, FIRST_ROW)    # by the entrance, next to the first plots
+PLAYER_START_CELL = cell(1, STREET_ROW)   # on the street, by the first pad (progression.py)

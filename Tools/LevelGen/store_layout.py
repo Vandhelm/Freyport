@@ -9,14 +9,10 @@ the end of it onto the floor.
 """
 import layout as L
 
-# actor label -> cell (q, r)
-STORAGE_CELLS = {
-    "Shelf_Carrot": (0, 4),
-    "Shelf_Corn": (1, 3),
-    "Shelf_Pumpkin": (2, 4),
-    "Shelf_Tomato": (1, 5),
-}
-CHECKOUT_CELL = (-1, 4)
+# actor label -> cell (q, r): left to right along the street, in the order they are unlocked
+CROP_ORDER = ["Carrot", "Corn", "Tomato", "Pumpkin", "Strawberry", "Potato"]
+STORAGE_CELLS = {f"Shelf_{crop}": L.cell(k + 1, L.SHOP_ROW) for k, crop in enumerate(CROP_ORDER)}
+CHECKOUT_CELL = L.cell(0, L.SHOP_ROW)      # by the entrance, first thing the customers pass
 
 YAW = 135.0          # every storage faces the game camera
 FLOOR_TOP = 0.0      # the floor tiles are level with the lawn

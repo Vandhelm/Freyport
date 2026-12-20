@@ -13,6 +13,12 @@
                         other (overshoot, twist, squash, foam, sparkles, rising notes, camera
                         kicks), their grass springs up, the group's crop plots drop from the sky,
                         then a fanfare. The level script Tools/LevelGen/expansions.py places them.
+                        With no tiles it is a plain purchase pad: the progression pads of
+                        Tools/LevelGen/progression.py buy a plot, a shelf or the checkout (Drops)
+                        that way. Label and Icon are shown on the pad; UnlockCrops are added to
+                        the game mode's UnlockedCrops (the seed menus) once the purchase lands.
+                        Drops have no collision until they land, which is how customers tell a
+                        shelf or a checkout that is not bought yet.
 
 Usage (editor closed on this project):
   python Tools/LandExpansion/gen_sounds.py
@@ -44,6 +50,9 @@ CHAR_C = "/Game/Characters/Common/BP_CharacterBase.BP_CharacterBase_C"
 PAD_MAT = "/Game/FarmCrops/Upgrade/M_UpgradePad"
 TEXT_MAT = "/Game/FarmCrops/Upgrade/M_UpgradePriceText"
 FONT = "/Game/UI/Fonts/LuckiestGuy/Font_LuckiestGuy_DF"
+BADGE_MAT = "/Game/FarmCrops/UI/M_CropBadge"          # crop icon (texture parameter Tex), as on the shelf signs
+GAMEMODE_C = "/Game/TopDown/Blueprints/BP_TopDownGameMode.BP_TopDownGameMode_C"
+CROP_C = "/Game/FarmCrops/Blueprints/PDA_Crop.PDA_Crop_C"
 SOUND_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
                                          "Intermediate", "LandSounds"))
 SOUNDS = ["S_LandCoin", "S_LandKaChing", "S_LandRise", "S_LandPop", "S_LandThud", "S_LandFanfare"]
@@ -51,6 +60,10 @@ SOUNDS = ["S_LandCoin", "S_LandKaChing", "S_LandRise", "S_LandPop", "S_LandThud"
 T_NAME = B.get_basic_type_by_name("name")
 T_COLOR = B.get_struct_type(unreal.LinearColor.static_struct())
 T_CURVE = B.get_object_reference_type(unreal.CurveFloat.static_class())
+T_STR = B.get_basic_type_by_name("string")
+T_TEX = B.get_object_reference_type(unreal.Texture2D.static_class())
+T_CROP = B.get_object_reference_type(unreal.load_class(None, CROP_C))
+T_MID = B.get_object_reference_type(unreal.MaterialInstanceDynamic.static_class())
 
 # ---- timing (seconds) and sizes (cm); copied on BP_LandExpansion's defaults, tweakable per instance
 LAND_T = 0.42           # a tile lands this long after it starts rising
@@ -358,6 +371,8 @@ FUNCS = {
     "AnimateDrop": ([("Index", T_INT), ("T", T_REAL), ("DeltaSeconds", T_REAL)], []),
     "Finish": ([], []),
     "Animate": ([("DeltaSeconds", T_REAL)], []),
+    "SetupLabel": ([], []),
+    "ApplyUnlocks": ([], []),
 }
 
 WHITE = "(R=1.0,G=1.0,B=1.0,A=1.0)"
@@ -395,10 +410,33 @@ def land_bp():
     txt.set_editor_property("translucency_sort_priority", 4)
     txt.set_editor_property("cast_shadow", False)
     txt.set_editor_property("text", unreal.Text("50"))
+    # what the pad buys: a name above the price, the crop icon below it (both read from the camera,
+    # which looks along +X +Y: up the screen is +X +Y)
+    lab = add_comp(bp, unreal.TextRenderComponent, "LabelText", parent=handles(bp)["Root"])
+    lab.set_editor_property("font", unreal.load_asset(FONT))
+    lab.set_editor_property("text_material", unreal.load_asset(TEXT_MAT))
+    lab.set_editor_property("world_size", 15.0)
+    lab.set_editor_property("horizontal_alignment", unreal.HorizTextAligment.EHTA_CENTER)
+    lab.set_editor_property("vertical_alignment", unreal.VerticalTextAligment.EVRTA_TEXT_CENTER)
+    lab.set_editor_property("relative_location", unreal.Vector(LABEL_OFFSET, LABEL_OFFSET, 6))
+    lab.set_editor_property("relative_rotation", unreal.Rotator(roll=135.0, pitch=90.0, yaw=0.0))
+    lab.set_editor_property("translucency_sort_priority", 4)
+    lab.set_editor_property("cast_shadow", False)
+    lab.set_editor_property("text", unreal.Text(""))
+    icon = add_comp(bp, unreal.StaticMeshComponent, "IconPlane", parent=handles(bp)["Root"])
+    icon.set_editor_property("static_mesh", unreal.load_asset("/Engine/BasicShapes/Plane"))
+    icon.set_editor_property("override_materials", [unreal.load_asset(BADGE_MAT)])
+    icon.set_editor_property("relative_location", unreal.Vector(-ICON_OFFSET, -ICON_OFFSET, 5))
+    icon.set_editor_property("relative_rotation", unreal.Rotator(roll=0.0, pitch=0.0, yaw=ICON_YAW))
+    icon.set_editor_property("relative_scale3d", unreal.Vector(ICON_SIZE, ICON_SIZE, 1))
+    icon.set_editor_property("translucency_sort_priority", 4)
+    icon.set_collision_profile_name("NoCollision")
+    icon.set_editor_property("cast_shadow", False)
+    icon.set_editor_property("can_ever_affect_navigation", False)
     # --- variables
     for n, t in [("Cost", T_INT), ("Tiles", array_of(T_ACTOR)), ("Ghosts", array_of(T_ACTOR)),
                  ("Drops", array_of(T_ACTOR)), ("HideOnBuy", array_of(T_ACTOR)), ("Requires", T_ACTOR),
-                 ("StartOwned", T_BOOL)]:
+                 ("StartOwned", T_BOOL), ("Label", T_STR), ("Icon", T_TEX), ("UnlockCrops", array_of(T_CROP))]:
         add_var(bp, n, t, editable=True, category="Land")
     for n in TUNING:
         add_var(bp, n, T_REAL, editable=True, category="Land|Tuning")
@@ -410,7 +448,7 @@ def land_bp():
                  ("HoldTime", T_REAL), ("CoinTimer", T_REAL), ("StepAmount", T_INT),
                  ("TilesEnd", T_REAL), ("FanfareAt", T_REAL), ("EndAt", T_REAL), ("GroupCenter", T_VEC),
                  ("BaseLocs", array_of(T_VEC)), ("BaseRots", array_of(T_ROT)), ("BaseScales", array_of(T_VEC)),
-                 ("DropLocs", array_of(T_VEC)), ("DropScales", array_of(T_VEC))]:
+                 ("DropLocs", array_of(T_VEC)), ("DropScales", array_of(T_VEC)), ("IconMID", T_MID)]:
         add_var(bp, n, t, category="Land|State")
     B.compile_blueprint(bp)
     # --- function signatures first, so functions can call each other
@@ -433,8 +471,9 @@ def land_bp():
     d.set_editor_property("PopPitches", POP_PITCHES)
     # --- bodies
     for build in (f_is_available, f_apply_avail, f_refresh_text, f_set_ghost_param, f_set_hidden, f_shake,
-                  f_spawn_splash, f_grow_decor, f_init, f_deposit_step, f_update_pad, f_buy, f_animate_tile,
-                  f_animate_drop, f_finish, f_animate, event_graph):
+                  f_spawn_splash, f_grow_decor, f_setup_label, f_apply_unlocks, f_init,
+                  f_deposit_step, f_update_pad, f_buy, f_animate_tile, f_animate_drop, f_finish, f_animate,
+                  event_graph):
         out(f"  graph {build.__name__}")
         build(bp)
     compile_check(bp)
@@ -484,6 +523,10 @@ def i2f(g, ipin, y=300):
 
 
 OWNED_TAG = "LandOwned"    # tag of a bought expansion, read by the ones that require it
+LABEL_OFFSET = 28.0        # label this far up the screen from the pad centre (cm, along +X and +Y)
+ICON_OFFSET = 33.0         # icon this far down the screen
+ICON_SIZE = 0.66           # icon plane scale (the plane is 1 m wide, the badge icons are padded)
+ICON_YAW = 225.0           # icon upright for the camera
 
 
 def tag_owned(g, y=0):
@@ -508,8 +551,11 @@ def f_apply_avail(bp):
     h = g.call(me("SetHidden"), Actors=g.v("Ghosts"), Hidden=g.f("Not_PreBool", A=av))
     v1 = call_on(g, f"{SC}:SetVisibility", g.v("DepositPad"), bNewVisibility=av)
     v2 = call_on(g, f"{SC}:SetVisibility", g.v("PriceText"), bNewVisibility=av)
+    v3 = call_on(g, f"{SC}:SetVisibility", g.v("LabelText"), bNewVisibility=av)
+    has_icon = pin_out(g.call(f"{KSL}:IsValid", y=450, Object=g.v("Icon", 600)))
+    v4 = call_on(g, f"{SC}:SetVisibility", g.v("IconPlane"), bNewVisibility=g.f("BooleanAND", A=av, B=has_icon))
     b = g.branch(av)
-    chain(ex0, s, h, v1, v2, b)
+    chain(ex0, s, h, v1, v2, v3, v4, b)
     sp = g.call(me("SetGhostParam"), Name="ShowTime", Value=g.now())
     link(then(b, "then"), ex(sp))
     chain(sp, g.call(me("RefreshText")))
@@ -582,11 +628,39 @@ def f_grow_decor(bp):
     link(then(lp, "LoopBody"), ex(sc))
 
 
+def f_setup_label(bp):
+    """Label text, and the icon's material instance when there is an icon."""
+    g, ex0, _ = new_fn(bp, "SetupLabel")
+    st = call_on(g, "/Script/Engine.TextRenderComponent:K2_SetText", g.v("LabelText"),
+                 Value=pin_out(g.call(f"{TXT}:Conv_StringToText", y=450, InString=g.v("Label", 600))))
+    b = g.branch(pin_out(g.call(f"{KSL}:IsValid", y=300, Object=g.v("Icon", 450))))
+    chain(ex0, st, b)
+    mid = call_on(g, "/Script/Engine.PrimitiveComponent:CreateDynamicMaterialInstance", g.v("IconPlane"),
+                  ElementIndex=0)
+    keep = g.setv("IconMID", IconMID=pin_out(mid))
+    tex = call_on(g, "/Script/Engine.MaterialInstanceDynamic:SetTextureParameterValue", pin_out(keep, "Output_Get"),
+                  ParameterName="Tex", Value=g.v("Icon"))
+    link(then(b, "then"), ex(mid))
+    chain(mid, keep, tex)
+
+
+def f_apply_unlocks(bp):
+    """UnlockCrops join the game mode's UnlockedCrops: the seed menus offer them from now on."""
+    g, ex0, _ = new_fn(bp, "ApplyUnlocks")
+    c, gm = cast(g, unreal.load_class(None, GAMEMODE_C), pin_out(g.call(f"{GS}:GetGameMode", y=300)))
+    chain(ex0, c)
+    lp, el, _ = foreach(g, g.v("UnlockCrops"))
+    link(then(c), ex(lp))
+    add = g.call(f"{KAL}:Array_AddUnique", TargetArray=get_on(g, "UnlockedCrops", GAMEMODE_C, gm, y=450), NewItem=el)
+    link(then(lp, "LoopBody"), ex(add))
+
+
 def f_init(bp):
     g, ex0, _ = new_fn(bp, "Init")
+    sl = g.call(me("SetupLabel"))
     # remember where every tile and plot belongs
     lp, el, _ = foreach(g, g.v("Tiles"))
-    chain(ex0, lp)
+    chain(ex0, sl, lp)
     a1 = g.call(f"{KAL}:Array_Add", TargetArray=g.v("BaseLocs"), NewItem=pin_out(call_on(g, f"{ACT}:K2_GetActorLocation", el, y=450)))
     a2 = g.call(f"{KAL}:Array_Add", TargetArray=g.v("BaseRots"), NewItem=pin_out(call_on(g, f"{ACT}:K2_GetActorRotation", el, y=450)))
     a3 = g.call(f"{KAL}:Array_Add", TargetArray=g.v("BaseScales"), NewItem=pin_out(call_on(g, f"{ACT}:GetActorScale3D", el, y=450)))
@@ -626,8 +700,11 @@ def f_init(bp):
     o6 = vis(g, "PriceText", False)
     o7 = g.call(f"{ACT}:SetActorTickEnabled", bEnabled=False)
     o8 = tag_owned(g)
+    o9 = vis(g, "LabelText", False)
+    o10 = vis(g, "IconPlane", False)
+    o11 = g.call(me("ApplyUnlocks"))
     link(then(b, "then"), ex(o1))
-    chain(o1, o2, o3, o4, o5, o6, o7, o8)
+    chain(o1, o2, o3, o4, o5, o6, o7, o8, o9, o10, o11)
     g.x = 3000
     h1 = g.call(me("SetHidden"), y=900, Actors=g.v("Tiles", 1050), Hidden=True)
     h2 = g.call(me("SetHidden"), y=900, Actors=g.v("Drops", 1050), Hidden=True)
@@ -728,12 +805,14 @@ def f_buy(bp):
     s4 = g.call(me("SetGhostParam"), Name="BuyTime", Value=pin_out(s2, "Output_Get"))
     s5 = g.call(me("SetGhostParam"), Name="Fill", Value=1.0)
     s6 = vis(g, "PriceText", False)
+    s6b = vis(g, "LabelText", False)
+    s6c = vis(g, "IconPlane", False)
     s7 = sound(g, "S_LandKaChing", 0.9)
     s8 = g.call(me("Shake"), Scale=0.35)
     padloc = pin_out(call_on(g, f"{SC}:K2_GetComponentLocation", g.v("DepositPad", 600), y=450))
     s9 = g.call(me("SpawnSplash"), Location=g.f("Add_VectorVector", A=padloc, B=g.vec(0, 0, 8.0, 600)),
                 Size=420.0, Mode=1.0, Tint=GOLD)
-    chain(ex0, s1, s2, s3, s4, s5, s6, s7, s8, s9)
+    chain(ex0, s1, s2, s3, s4, s5, s6, s6b, s6c, s7, s8, s9)
 
 
 def f_animate_tile(bp):
@@ -864,9 +943,10 @@ def f_finish(bp):
     pv = vis(g, "DepositPad", False)
     dn = g.setv("Done", Done=True)
     tg = tag_owned(g)          # only now: the groups that require this one show up once it is in place
+    uc = g.call(me("ApplyUnlocks"))
     tk = g.call(f"{ACT}:SetActorTickEnabled", bEnabled=False)
     link(then(dl, "Completed"), ex(gh))
-    chain(gh, hb, pv, dn, tg, tk)
+    chain(gh, hb, pv, dn, tg, uc, tk)
 
 
 def f_animate(bp):

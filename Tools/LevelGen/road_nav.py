@@ -43,6 +43,9 @@ def road_cells(world):
     roads = [a for a in actors.get_all_level_actors()
              if isinstance(a, unreal.StaticMeshActor) and a.static_mesh_component.static_mesh
              and a.static_mesh_component.static_mesh.get_name().startswith(ROAD_MESH_PREFIX)]
+    # the shop furniture and the plots (Blueprints) stand on the road ends: trace through them,
+    # or the road in front of a shelf, where the customers are served, would be lost
+    placed = [a for a in actors.get_all_level_actors() if a.get_class().get_name().endswith("_C")]
     cells, materials = {}, {}
     for a in roads:
         comp = a.static_mesh_component
@@ -54,11 +57,11 @@ def road_cells(world):
                 x, y = (i + 0.5) * STEP, (j + 0.5) * STEP
                 hit = unreal.SystemLibrary.line_trace_single(
                     world, unreal.Vector(x, y, 500), unreal.Vector(x, y, -500),
-                    unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, [], unreal.DrawDebugTrace.NONE, True)
+                    unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, placed, unreal.DrawDebugTrace.NONE, True)
                 if not hit:
                     continue
                 t = hit.to_tuple()
-                if t[10] != comp:      # something stands on the road (shelf, prop): not walkable anyway
+                if t[10] != comp:      # something else covers the road: not walkable anyway
                     continue
                 key = (comp.static_mesh.get_name(), t[15])
                 if key not in materials:

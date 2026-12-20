@@ -120,6 +120,10 @@ def build_layout():
     for q, r in island_cells():
         if (q, r) in links:
             continue
+        if (q, r) in SHOP_DOORS:      # sol du magasin : tuile simple, peinte en plancher
+            out.append({"asset": "hex_forest", "q": q, "r": r, "yaw": 0, "kind": "tile",
+                        "floor": True})
+            continue
         out.append({"asset": "hex_forest_detail" if rng.random() < 0.3 else "hex_forest",
                     "q": q, "r": r, "yaw": rng.randrange(6) * 60, "kind": "tile"})
     return out

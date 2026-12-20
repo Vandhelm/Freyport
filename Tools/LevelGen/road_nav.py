@@ -13,7 +13,7 @@ Recast grows every nav area by the agent radius. So that the road area does not 
 grass, the border cells of the road are dropped, and each box stays within a few centimetres of
 its road height: next to a sunken road, the grass is out of the box's height range.
 
-The shop floor cells (layout.SHOP_DOORS, floored by shop_floor.py) are road too, whole: the
+The shop floor cells (layout.SHOP_DOORS, plank tiles from shop_floor.py) are road too, whole: the
 customers step from the road dead end of each storage onto its floor. Their area overlaps the
 neighbouring tiles a little, so it joins the end of the road.
 
@@ -39,7 +39,7 @@ LABEL = "RoadNav"
 STEP = 25.0          # grid cell size (cm)
 HALF_HEIGHT = 18.0   # vertical half size of the boxes around the road surface (sunken roads: 27 cm)
 LEVEL = 10.0         # road heights are grouped by this step
-FLOOR_Z = 0.0        # shop floor: lawn level (its planks are a few cm above)
+FLOOR_Z = 0.0        # shop floor tiles: lawn level
 FLOOR_OVERLAP = 20.0 # the floor area reaches this far over the cell edge, onto the road end
 
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)

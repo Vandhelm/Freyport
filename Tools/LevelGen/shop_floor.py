@@ -1,157 +1,180 @@
-"""Plank floor on the hex cells of the shop storages and the checkout (layout.SHOP_DOORS).
+"""Plank floor tiles for the shop cells (layout.SHOP_DOORS): the storages and the checkout.
 
-- SM_HexFloor_Base: a thin dark-wood hexagon, the only part with collision, so the
-  player and the customers walk on it and the navmesh is built on top.
-- SM_HexFloor_Planks: light-wood planks laid along X, with staggered end joints;
-  the dark base shows through the gaps.
-- "ShopFloorTiles": one instance of each per floor cell, a little inset so a thin
-  ring of lawn stays visible around the floor.
+The shop cells keep the plain KayKit hex tile, but its grass material ("Green", child of
+M_Grass) is swapped for M_ShopFloor on those actors only. M_ShopFloor is painted like
+M_Grass: world-space, so the planks run on from one floor tile to the next, and the
+same brown earth cliffs on the sides, under a wooden rim instead of a grass one.
 
-road_nav.py marks the whole floor cells as road: the customers leave the road dead end
-of each storage and walk on its floor.
+- top: light-wood planks along X, staggered end joints, a dark gap between planks,
+  a slightly different tint per plank and a soft grain
+- sides: the earth strata of M_Grass
 
-Run by build_level.py; on its own, in the open editor (Output Log, Cmd), with the level
-open and the game stopped:
+build_level.py calls paint() on the floor tiles. To repaint the material alone, in the
+open editor (Output Log, Cmd):
   py "Tools/LevelGen/shop_floor.py"
 """
-import math
 import os
 import sys
 
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import layout as L  # noqa: E402
-import meshgen  # noqa: E402
-import store_layout as S  # noqa: E402
+from water import Graph  # noqa: E402
 
-MESH_DIR = "/Game/Environment/Meshes"
-BASE_MAT = "/Game/Storage/Materials/MI_Store_DarkWood"
-PLANK_MAT = "/Game/Storage/Materials/MI_Store_Beige"     # LIGHT_WOOD, like the shelf planks
-LABEL = "ShopFloorTiles"
-FOLDER = "Terrain"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ArtDirection"))
+import palette as P  # noqa: E402
 
-INSET = 6.0              # lawn ring left around the floor
-APOTHEM = L.HEX / 2 - INSET
-LIFT = 0.5               # above the lawn, against z-fighting
-BASE_TOP = 3.0
-PLANK_TOP = S.FLOOR_TOP - LIFT
-PLANK_W = 46.0           # plank width (along Y)
-PLANK_L = 170.0          # plank length (along X), end joints staggered row by row
-GAP = 3.5
+MAT_DIR = "/Game/Environment/Materials"
+MAT_NAME = "M_ShopFloor"
+NOISE_TEX = "/Game/Environment/Textures/T_Grass_Noise"
+GRASS_SLOT = "Green"          # KayKit tile material swapped on the floor tiles
 
+PLANK_W = 64.0                # plank width (uu, along Y)
+PLANK_L = 260.0               # plank length (uu, along X)
 
-def hexagon(apothem):
-    """Corners of the cell hexagon (flat sides facing the 6 neighbours), counter-clockwise."""
-    rc = apothem / math.cos(math.radians(30))
-    return [(rc * math.cos(math.radians(30 + 60 * k)), rc * math.sin(math.radians(30 + 60 * k)))
-            for k in range(6)]
+lib = unreal.EditorAssetLibrary
+mel = unreal.MaterialEditingLibrary
+MP = unreal.MaterialProperty
+MASKS = unreal.MaterialSamplerType.SAMPLERTYPE_MASKS
 
 
-def clip(poly, nx, ny, d):
-    """Keeps the part of a convex polygon where nx*x + ny*y <= d."""
-    out = []
-    for i, p in enumerate(poly):
-        q = poly[(i + 1) % len(poly)]
-        fp, fq = nx * p[0] + ny * p[1] - d, nx * q[0] + ny * q[1] - d
-        if fp <= 0:
-            out.append(p)
-        if (fp < 0) != (fq < 0) and fp != fq:
-            t = fp / (fp - fq)
-            out.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t))
-    return out
+def floor_material():
+    path = f"{MAT_DIR}/{MAT_NAME}"
+    if lib.does_asset_exist(path):
+        mat = lib.load_asset(path)
+        mel.delete_all_material_expressions(mat)
+    else:
+        mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            MAT_NAME, MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    noise = lib.load_asset(NOISE_TEX)
+    if noise is None:
+        raise RuntimeError(f"{NOISE_TEX} introuvable : lancer grass.py d'abord")
+    g = Graph(mat)
+    Lerp = unreal.MaterialExpressionLinearInterpolate
+    Mul = unreal.MaterialExpressionMultiply
+    Add = unreal.MaterialExpressionAdd
+    Sub = unreal.MaterialExpressionSubtract
+    Div = unreal.MaterialExpressionDivide
+    Min = unreal.MaterialExpressionMin
+
+    def mask(src, x, y, **chans):
+        m = g.node(unreal.MaterialExpressionComponentMask, x, y,
+                   r=chans.get("r", False), g=chans.get("g", False),
+                   b=chans.get("b", False), a=False)
+        g.link(src, m)
+        return m
+
+    def unary(cls, src, x, y):
+        e = g.node(cls, x, y)
+        g.link(src, e)
+        return e
+
+    def sample(uv, x, y):
+        s = g.node(unreal.MaterialExpressionTextureSample, x, y, texture=noise, sampler_type=MASKS)
+        g.link(uv, s, "UVs")
+        return s
+
+    def sat(src, x, y):
+        return unary(unreal.MaterialExpressionSaturate, src, x, y)
+
+    def lerp(a, b, alpha, x, y, alpha_out=""):
+        e = g.node(Lerp, x, y)
+        g.link(a, e, "A")
+        g.link(b, e, "B")
+        g.link(alpha, e, "Alpha", alpha_out)
+        return e
+
+    def append(a, b, x, y):
+        e = g.node(unreal.MaterialExpressionAppendVector, x, y)
+        g.link(a, e, "A")
+        g.link(b, e, "B")
+        return e
+
+    def joint_dist(f, size, x, y):
+        """Distance (uu) to the nearest joint, from the fractional position f along a plank."""
+        edge = g.op(Min, f, unary(unreal.MaterialExpressionOneMinus, f, x - 150, y + 60), x, y)
+        return g.op(Mul, edge, size, x + 150, y)
+
+    wp = g.node(unreal.MaterialExpressionWorldPosition, -3200, 0)
+    wx = mask(wp, -3000, -100, r=True)
+    wy = mask(wp, -3000, 0, g=True)
+    wz = mask(wp, -3000, 400, b=True)
+    plank_w = g.scalar("PlankWidth", PLANK_W, -3000, 120)
+    plank_l = g.scalar("PlankLength", PLANK_L, -3000, 200)
+
+    # ---------- dessus : rangees de planches, joints de bout decales ----------
+    row_f = g.op(Div, wy, plank_w, -2800, 0)
+    row = unary(unreal.MaterialExpressionFloor, row_f, -2650, 0)
+    fy = unary(unreal.MaterialExpressionFrac, row_f, -2650, 80)
+    shift = unary(unreal.MaterialExpressionFrac, g.op(Mul, row, g.const(0.37, -2650, 160),
+                                                      -2500, 120), -2350, 120)
+    col_f = g.op(Add, g.op(Div, wx, plank_l, -2800, -120), shift, -2200, -100)
+    col = unary(unreal.MaterialExpressionFloor, col_f, -2050, -160)
+    fx = unary(unreal.MaterialExpressionFrac, col_f, -2050, -80)
+    d = g.op(Min, joint_dist(fx, plank_l, -1900, -80), joint_dist(fy, plank_w, -1900, 80),
+             -1600, 0)
+    gap = g.scalar("GapHalfWidth", 2.0, -1600, 120)
+    on_plank = sat(g.op(Div, g.op(Sub, d, gap, -1450, 0), g.const(1.5, -1450, 100), -1300, 0),
+                   -1150, 0)
+    bevel = sat(g.op(Div, g.op(Sub, d, gap, -1450, 200), g.const(9.0, -1450, 300), -1300, 200),
+                -1150, 200)
+
+    # teinte par planche : le bruit lu en un point propre a chaque planche
+    plank_id = append(g.op(Add, g.op(Mul, col, g.const(0.173, -1900, -300), -1750, -320),
+                           g.op(Mul, row, g.const(0.311, -1900, -220), -1750, -240), -1600, -280),
+                      g.op(Mul, row, g.const(0.137, -1750, -160), -1600, -160), -1450, -240)
+    tint = sample(plank_id, -1300, -240)
+    wood = lerp(g.color("WoodDark", P.linear("#E2B574"), -1150, -440),
+                g.color("WoodLight", P.linear(P.LIGHT_WOOD), -1150, -360), tint, -1000, -360, "R")
+
+    # veinage doux, etire le long des planches
+    grain_uv = append(g.op(Div, wx, g.const(1100.0, -1900, 420), -1750, 400),
+                      g.op(Div, wy, g.const(70.0, -1900, 520), -1750, 500), -1600, 440)
+    grain = sample(grain_uv, -1450, 440)
+    grain = lerp(g.const(0.9, -1300, 360), g.const(1.04, -1300, 420), grain, -1150, 420, "G")
+    wood = g.op(Mul, wood, grain, -850, -300)
+    wood = g.op(Mul, wood, lerp(g.const(0.82, -1000, 140), g.const(1.0, -1000, 200), bevel,
+                                -850, 160), -700, -200)
+    top = lerp(g.color("GapColor", P.linear(P.TRUNK), -700, -400), wood, on_plank, -550, -250)
+
+    # ---------- flancs : la terre en strates de M_Grass, sous un rebord de bois ----------
+    side_uv = append(g.op(Div, g.op(Add, wx, wy, -2800, 860), g.const(420.0, -2800, 960),
+                          -2600, 880),
+                     g.op(Div, wz, g.const(140.0, -2800, 1060), -2600, 1000), -2400, 940)
+    strata = sample(side_uv, -2200, 940)
+    dirt = lerp(g.color("DirtDark", (0.20, 0.08, 0.03), -2000, 820),
+                g.color("Dirt", (0.42, 0.19, 0.07), -2000, 900), strata, -1800, 900, "G")
+    rim = sat(g.op(Div, g.op(Sub, wz, g.scalar("WoodRimZ", -12.0, -1800, 1100), -1650, 1060),
+                   g.const(3.0, -1650, 1160), -1500, 1060), -1350, 1060)
+    rim_col = g.color("RimWood", P.linear("#C98F4E"), -1500, 1200)
+
+    n = g.node(unreal.MaterialExpressionVertexNormalWS, -1300, 700)
+    nz = mask(n, -1150, 700, b=True)
+    is_top = sat(g.op(Mul, g.op(Sub, nz, g.const(0.6, -1000, 780), -850, 700),
+                      g.const(5.0, -850, 780), -700, 700), -550, 700)
+    side = lerp(dirt, rim_col, rim, -1100, 960)
+    base = lerp(side, top, is_top, -300, 300)
+    mel.connect_material_property(base, "", MP.MP_BASE_COLOR)
+    mel.connect_material_property(g.scalar("Roughness", 0.8, -300, 500), "", MP.MP_ROUGHNESS)
+    mel.connect_material_property(g.scalar("Specular", 0.3, -300, 580), "", MP.MP_SPECULAR)
+
+    mel.layout_material_expressions(mat)
+    mel.recompile_material(mat)
+    lib.save_loaded_asset(mat)
+    return mat
 
 
-def area(poly):
-    return 0.5 * sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(poly, poly[1:] + poly[:1]))
-
-
-class Mesh:
-    def __init__(self):
-        self.verts, self.uvs, self.normals, self.tris = [], [], [], []
-
-    def face(self, pts, normal):
-        """Convex face (counter-clockwise seen from the normal side), fan-triangulated."""
-        i0 = len(self.verts)
-        for x, y, z in pts:
-            self.verts.append((x, y, z))
-            self.normals.append(normal)
-            self.uvs.append((x / 100.0, y / 100.0) if normal[2] else ((x + y) / 100.0, z / 100.0))
-        for k in range(1, len(pts) - 1):
-            self.tris.append((i0, i0 + k, i0 + k + 1))
-
-    def prism(self, poly, z0, z1):
-        """Extruded convex polygon: top face and sides (no bottom, it lies on the lawn)."""
-        if area(poly) < 0:
-            poly = poly[::-1]
-        self.face([(x, y, z1) for x, y in poly], (0.0, 0.0, 1.0))
-        for p, q in zip(poly, poly[1:] + poly[:1]):
-            ex, ey = q[0] - p[0], q[1] - p[1]
-            n = math.hypot(ex, ey)
-            if n < 1e-3:
-                continue
-            self.face([(p[0], p[1], z0), (q[0], q[1], z0), (q[0], q[1], z1), (p[0], p[1], z1)],
-                      (ey / n, -ex / n, 0.0))
-
-    def write(self, name):
-        return meshgen.write_obj(name, self.verts, self.uvs, self.normals, self.tris,
-                                 double_sided=True)
-
-
-def base_mesh():
-    m = Mesh()
-    m.prism(hexagon(APOTHEM), 0.0, BASE_TOP)
-    return m
-
-
-def planks_mesh():
-    m = Mesh()
-    hexa = hexagon(APOTHEM - GAP)
-    ext = APOTHEM / math.cos(math.radians(30))
-    row = 0
-    y = -ext
-    while y < ext:
-        strip = clip(clip(hexa, 0, -1, -(y + GAP / 2)), 0, 1, y + PLANK_W - GAP / 2)
-        x = -ext - (row * 0.37 % 1.0) * PLANK_L
-        while x < ext and len(strip) >= 3:
-            piece = clip(clip(strip, -1, 0, -(x + GAP / 2)), 1, 0, x + PLANK_L - GAP / 2)
-            if len(piece) >= 3 and abs(area(piece)) > 40.0:
-                m.prism(piece, BASE_TOP, PLANK_TOP)
-            x += PLANK_L
-        y += PLANK_W
-        row += 1
-    return m
-
-
-def import_mesh(name, mesh, material, collide):
-    sm = meshgen.import_obj(mesh.write(name), MESH_DIR, name)
-    sm.set_material(0, unreal.EditorAssetLibrary.load_asset(material))
-    body = sm.get_editor_property("body_setup")
-    body.set_editor_property("collision_trace_flag",
-                             unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE if collide
-                             else unreal.CollisionTraceFlag.CTF_USE_DEFAULT)
-    unreal.EditorAssetLibrary.save_loaded_asset(sm)
-    return sm
-
-
-def main():
-    base = import_mesh("SM_HexFloor_Base", base_mesh(), BASE_MAT, True)
-    planks = import_mesh("SM_HexFloor_Planks", planks_mesh(), PLANK_MAT, False)
-    xforms = []
-    for cell in L.SHOP_DOORS:
-        x, y = L.to_world(*cell)
-        xforms.append(unreal.Transform(unreal.Vector(x, y, LIFT), unreal.Rotator(0, 0, 0),
-                                       unreal.Vector(1, 1, 1)))
-    holder = meshgen.spawn_holder(LABEL, FOLDER)
-    hb = meshgen.add_hism(holder, "Base", base, base.get_material(0), xforms, cull=0)
-    hb.set_collision_profile_name("BlockAll")
-    hb.set_editor_property("can_ever_affect_navigation", True)
-    meshgen.add_hism(holder, "Planks", planks, planks.get_material(0), xforms, cull=0)
-    unreal.log(f"[LevelGen] plank floor on {len(xforms)} shop cells")
+def paint(actor, mat):
+    """Swaps the grass material of a placed hex tile for the plank floor."""
+    comp = actor.static_mesh_component
+    swapped = 0
+    for i, m in enumerate(comp.get_materials()):
+        if m and m.get_name() == GRASS_SLOT:
+            comp.set_material(i, mat)
+            swapped += 1
+    if not swapped:
+        raise RuntimeError(f"{actor.get_actor_label()}: no '{GRASS_SLOT}' material to swap")
 
 
 if __name__ == "__main__":
-    level_editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-    main()
-    if not level_editor.save_current_level():
-        raise RuntimeError("Echec de la sauvegarde du level")
+    floor_material()

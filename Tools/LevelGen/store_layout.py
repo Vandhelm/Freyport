@@ -1,8 +1,8 @@
 """Where the storages of the shop stand on the hex grid (no Unreal dependency).
 
 Rule: one storage per cell. Each storage gets its own island cell that is neither a road
-nor taken by anything else, stands at the centre of it and faces the camera. The cell is
-floored with planks (shop_floor.py). The customers only walk on the road and on the shop
+nor taken by anything else, stands at the centre of it and faces the camera. The hex tile
+of the cell is a plank floor (shop_floor.py). The customers only walk on the road and on the shop
 floor, so the road comes to each storage: layout.SHOP_DOORS gives every storage cell a
 neighbouring road tile whose road runs into it (a dead end), and the customer steps from
 the end of it onto the floor.
@@ -19,7 +19,7 @@ STORAGE_CELLS = {
 CHECKOUT_CELL = (-1, 4)
 
 YAW = 135.0          # every storage faces the game camera
-FLOOR_TOP = 6.0      # top of the shop floor planks (uu above the lawn): storages stand on it
+FLOOR_TOP = 0.0      # the floor tiles are level with the lawn
 
 
 def neighbours(c):

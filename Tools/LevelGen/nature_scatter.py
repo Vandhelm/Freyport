@@ -30,12 +30,14 @@ FOLDER = "Nature"
 SEED = 2718
 CELL = 40.0                   # pas des emplacements libres
 
-FLOWER_PATCHES = 90
+# reglages d'origine pour l'ile de rayon 9 (271 tuiles), ramenes a la surface actuelle
+AREA = len(L.island_cells()) / 271.0
+FLOWER_PATCHES = round(90 * AREA)
 FLOWER_PATCH = (8, 18)
 FLOWER_RADIUS = 150.0
 MUSHROOM_TREE_SHARE = 0.55    # part des arbres avec des champignons au pied
-GRASS_CLUMPS = 60
-REED_CLUMPS = 26
+GRASS_CLUMPS = round(60 * AREA)
+REED_CLUMPS = round(26 * AREA)
 
 lib = unreal.EditorAssetLibrary
 
@@ -142,8 +144,7 @@ def main():
             counts["mushrooms"] += clump(rng.choice(mushrooms), tx, ty, 150.0, rng.randint(2, 4),
                                          (1.4, 1.9))
     # roseaux sur le pourtour de l'ile
-    island = {(q, r) for q in range(-L.RADIUS, L.RADIUS + 1)
-              for r in range(-L.RADIUS, L.RADIUS + 1) if L.dist(q, r) <= L.RADIUS}
+    island = set(L.island_cells())
     border = {c for c in island if any((c[0] + dq, c[1] + dr) not in island for dq, dr in L.DIRS)}
     rim = []
     for x, y in spots:

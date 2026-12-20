@@ -2,6 +2,7 @@
 
 Usage (apres import_kaykit.py, editeur ferme sur ce projet) :
   UnrealEditor-Cmd.exe Freyport.uproject -run=pythonscript -script="Tools/LevelGen/build_level.py"
+puis road_nav.py (la route a change).
 """
 import math
 import os
@@ -76,11 +77,23 @@ def spawn(cls, loc, rot=None, folder="Monde", label=None):
     return actor
 
 
+def place_customer_spawner():
+    """Les clients arrivent par la sortie est de la route principale."""
+    for a in actors.get_all_level_actors():
+        if a.get_actor_label() == "CustomerSpawner":
+            x, y = L.to_world(*L.ROAD_EXIT)
+            z = a.get_actor_location().z
+            a.set_actor_location(unreal.Vector(x + 67.0, y, z), False, False)
+
+
 def main():
     setup_collisions()
-    # regeneration : on recharge le level existant et on le vide
+    # regeneration : on recharge le level existant et on retire tout ce qui est genere.
+    # Les Blueprints poses a la main (magasin, etageres, parcelles, clients...) restent.
     if unreal.EditorAssetLibrary.does_asset_exist(MAP_PATH) and level_editor.load_level(MAP_PATH):
-        actors.destroy_actors(actors.get_all_level_actors())
+        actors.destroy_actors([a for a in actors.get_all_level_actors()
+                               if not a.get_class().get_name().endswith("_C")])
+        place_customer_spawner()
     elif not level_editor.new_level(MAP_PATH, False):
         raise RuntimeError("Impossible de creer le level")
 
@@ -133,7 +146,7 @@ def main():
           "Gameplay", "PlayerStart")
 
     extent = L.HEX * (L.RADIUS + 1)
-    nav = spawn(unreal.NavMeshBoundsVolume, unreal.Vector(0, 0, 0), folder="Gameplay",
+    nav = spawn(unreal.NavMeshBoundsVolume, unreal.Vector(*L.CENTER_WORLD, 0), folder="Gameplay",
                 label="NavMeshBounds")
     # la brush par defaut fait 200 uu de cote
     nav.set_actor_scale3d(unreal.Vector(extent / 100.0, extent / 100.0, 20.0))

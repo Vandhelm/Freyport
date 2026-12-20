@@ -13,12 +13,22 @@ Recast grows every nav area by the agent radius. So that the road area does not 
 grass, the border cells of the road are dropped, and each box stays within a few centimetres of
 its road height: next to a sunken road, the grass is out of the box's height range.
 
+The shop floor cells (layout.SHOP_DOORS, floored by shop_floor.py) are road too, whole: the
+customers step from the road dead end of each storage onto its floor. Their area overlaps the
+neighbouring tiles a little, so it joins the end of the road.
+
 Usage (editor closed on this project):
   UnrealEditor-Cmd.exe Freyport.uproject -run=pythonscript -script="Tools/LevelGen/road_nav.py"
 """
+import math
+import os
+import sys
 import time
 
 import unreal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import layout as L  # noqa: E402
 
 MAP_PATH = "/Game/Maps/Lvl_Medieval"
 ROAD_MESH_PREFIX = "hex_forest_road"
@@ -29,6 +39,8 @@ LABEL = "RoadNav"
 STEP = 25.0          # grid cell size (cm)
 HALF_HEIGHT = 18.0   # vertical half size of the boxes around the road surface (sunken roads: 27 cm)
 LEVEL = 10.0         # road heights are grouped by this step
+FLOOR_Z = 0.0        # shop floor: lawn level (its planks are a few cm above)
+FLOOR_OVERLAP = 20.0 # the floor area reaches this far over the cell edge, onto the road end
 
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 level_editor = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
@@ -71,6 +83,19 @@ def road_cells(world):
                 if materials[key] == ROAD_MATERIAL:
                     cells[(i, j)] = round(t[4].z / LEVEL) * LEVEL
     log(f"{len(roads)} road tiles, {len(cells)} road cells")
+    floor = 0
+    lim = L.HEX / 2 + FLOOR_OVERLAP
+    for cell in L.SHOP_DOORS:
+        cx, cy = L.to_world(*cell)
+        for i in range(int((cx - lim) // STEP) - 1, int((cx + lim) // STEP) + 2):
+            for j in range(int((cy - lim) // STEP) - 1, int((cy + lim) // STEP) + 2):
+                dx, dy = (i + 0.5) * STEP - cx, (j + 0.5) * STEP - cy
+                if (i, j) not in cells and all(
+                        abs(dx * math.cos(math.radians(60 * k)) + dy * math.sin(math.radians(60 * k))) <= lim
+                        for k in range(3)):
+                    cells[(i, j)] = FLOOR_Z
+                    floor += 1
+    log(f"{len(L.SHOP_DOORS)} shop floor cells, {floor} floor grid cells")
     return cells
 
 

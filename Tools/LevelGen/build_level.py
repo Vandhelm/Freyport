@@ -17,6 +17,7 @@ import water  # noqa: E402
 import grass_tufts  # noqa: E402
 import cliff_lip  # noqa: E402
 import nature_scatter  # noqa: E402
+import shop_floor  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ArtDirection"))
 import outlines  # noqa: E402
@@ -115,6 +116,7 @@ def main():
                    folder, f"{name}_{counts[name]:03d}")
 
     water.spawn_water()
+    shop_floor.main()
     # touffes : apres les props, pour eviter arbres et rochers
     cliff_lip.main()
     nature_scatter.main()

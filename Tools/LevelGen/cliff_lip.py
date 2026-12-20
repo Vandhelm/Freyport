@@ -76,8 +76,7 @@ def main():
     mesh.set_material(0, mat)
     unreal.EditorAssetLibrary.save_loaded_asset(mesh)
 
-    island = {(q, r) for q in range(-L.RADIUS, L.RADIUS + 1)
-              for r in range(-L.RADIUS, L.RADIUS + 1) if L.dist(q, r) <= L.RADIUS}
+    island = set(L.island_cells())
     roads = L.road_links()
     xforms = []
     for cell in island:

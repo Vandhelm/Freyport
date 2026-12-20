@@ -365,8 +365,7 @@ def free_points(actors, spacing, seed, density=meadow_density, margin=OBJECT_MAR
     """Jittered grid of free spots on the island lawn: off roads, mountains, the
     island rim and every object placed on the island. Returns (x, y, rng)."""
     rng = random.Random(seed)
-    island = {(q, r) for q in range(-L.RADIUS, L.RADIUS + 1)
-              for r in range(-L.RADIUS, L.RADIUS + 1) if L.dist(q, r) <= L.RADIUS}
+    island = set(L.island_cells())
     mountains = {(p["q"], p["r"]) for p in L.build_layout()
                  if p["kind"] == "prop" and p["asset"] == "mountain"}
     roads = {}
@@ -389,8 +388,8 @@ def free_points(actors, spacing, seed, density=meadow_density, margin=OBJECT_MAR
     steps = int(2 * ext / spacing)
     for i in range(steps):
         for j in range(steps):
-            x = -ext + (i + rng.random()) * spacing
-            y = -ext + (j + rng.random()) * spacing
+            x = L.CENTER_WORLD[0] - ext + (i + rng.random()) * spacing
+            y = L.CENTER_WORLD[1] - ext + (j + rng.random()) * spacing
             if rng.random() > density(x, y):
                 continue
             cell = axial_round(x, y)

@@ -12,7 +12,8 @@ import random
 SCALE = 8.0 / 3.0           # 1 tuile = 5,33 m de plat a plat (2/3 de la taille initiale)
 HEX = 200.0 * SCALE         # distance entre centres voisins (uu)
 TILE_HEIGHT = 100.0 * SCALE
-RADIUS = 9                  # rayon de l'ile (en tuiles)
+RADIUS = 3                  # rayon de l'ile (en tuiles), autour de CENTER
+CENTER = (2, 4)             # cellule centrale : entre le magasin et les parcelles
 SEED = 1207
 
 # Directions voisines : index k -> angle 60*k (repere Unreal)
@@ -36,6 +37,19 @@ def to_world(q, r):
     return (HEX * (q + 0.5 * r), HEX * (0.8660254 * r))
 
 
+def on_island(q, r):
+    return dist(q - CENTER[0], r - CENTER[1]) <= RADIUS
+
+
+def island_cells():
+    cq, cr = CENTER
+    return [(q, r) for q in range(cq - RADIUS, cq + RADIUS + 1)
+            for r in range(cr - RADIUS, cr + RADIUS + 1) if on_island(q, r)]
+
+
+CENTER_WORLD = to_world(*CENTER)
+
+
 def dir_index(a, b):
     d = (b[0] - a[0], b[1] - a[1])
     return DIRS.index(d)
@@ -57,95 +71,42 @@ def line(start, k, n):
     return [(q + dq * i, r + dr * i) for i in range(n)]
 
 
+ROAD_EXIT = (5, 1)          # bord est : les clients arrivent par la
+
+
 def road_links():
     """Cellule de route -> angles (deg, repere Unreal) des bords relies par la route."""
     paths = [
-        [(1, 0)] + line((1, 1), 0, 8),                    # chemin principal -> est
-        line((4, 1), 2, 5),                               # vers le nord-ouest
-        line((0, 5), 3, 6),                               # vers la foret (ouest)
-        line((6, 1), 4, 6),                               # vers les montagnes (sud)
-        line((3, 1), 4, 5),                               # chemin des collines
+        line((1, 1), 0, 7),                               # chemin principal -> est
+        line((4, 1), 2, 5),                               # vers le magasin (nord-ouest)
+        line((0, 5), 3, 2),                               # sous le magasin
     ]
     links = {}
     for p in paths:
+        p = [c for c in p if on_island(*c)]
         for a, b in zip(p, p[1:]):
             links.setdefault(a, set()).add(60 * dir_index(a, b))
             links.setdefault(b, set()).add(60 * dir_index(b, a))
     # la route principale quitte l'ile vers l'est
-    links[(8, 1)].add(0)
+    links[ROAD_EXIT].add(0)
     return links
 
 
 def build_layout():
+    """Ile plate : des routes et de l'herbe, sans relief ni arbres."""
     rng = random.Random(SEED)
-    cells = [(q, r) for q in range(-RADIUS, RADIUS + 1)
-             for r in range(-RADIUS, RADIUS + 1) if dist(q, r) <= RADIUS]
-    occupied = {}   # cellule -> raison (road / mountain)
     out = []
-
-    def prop(asset, cell, yaw=0.0, jitter=0.0, scale=1.0):
-        out.append({"asset": asset, "q": cell[0], "r": cell[1], "yaw": yaw,
-                    "kind": "prop", "jitter": jitter, "scale": scale})
-
-    # ---------- Routes ----------
     links = road_links()
     for c, edges in links.items():
         name, yaw = match(ROAD_TILES, edges)
         variant = "_detail" if rng.random() < 0.35 else ""
         out.append({"asset": f"hex_forest_road{name}{variant}", "q": c[0], "r": c[1],
                     "yaw": yaw, "kind": "tile"})
-        occupied[c] = "road"
-
-    # ---------- Montagnes au sud, foret a l'ouest ----------
-    for cell in [(5, -6), (7, -6), (4, -5), (8, -7), (6, -7), (3, -6), (2, -7), (1, -8),
-                 (4, -8), (0, -6)]:
-        if cell in occupied or dist(*cell) > RADIUS:
+    for q, r in island_cells():
+        if (q, r) in links:
             continue
-        prop(rng.choice(["mountain", "mountain", "detail_hill"]), cell, rng.randrange(6) * 60)
-        occupied[cell] = "mountain"
-
-    for cell in cells:
-        if cell in occupied:
-            continue
-        q, r = cell
-        near_spawn = dist(q - 2, r - 1) <= 1
-        west = q + 0.5 * r < -3.5
-        south = r < -3 and q > -2
-        roll = rng.random()
-        if near_spawn:
-            pass
-        elif west and roll < 0.85:
-            prop(rng.choice(["forest", "forest", "detail_forestA", "detail_forestB"]),
-                 cell, rng.randrange(6) * 60)
-        elif south and roll < 0.55:
-            prop(rng.choice(["detail_hill", "detail_rocks", "detail_rocks", "mountain"]),
-                 cell, rng.randrange(6) * 60)
-        elif roll < 0.18:
-            prop(rng.choice(["detail_forestA", "detail_forestB"]), cell, rng.randrange(6) * 60)
-        elif roll < 0.42:
-            prop(rng.choice(["detail_treeA", "detail_treeB", "detail_treeC"]), cell,
-                 rng.uniform(0, 360), jitter=0.45, scale=rng.uniform(0.9, 1.25))
-            if rng.random() < 0.5:
-                prop(rng.choice(["detail_treeA", "detail_treeB", "detail_treeC",
-                                 "detail_rocks_small"]),
-                     cell, rng.uniform(0, 360), jitter=0.55, scale=rng.uniform(0.8, 1.1))
-        elif roll < 0.5:
-            prop("detail_rocks_small", cell, rng.uniform(0, 360), jitter=0.5)
         out.append({"asset": "hex_forest_detail" if rng.random() < 0.3 else "hex_forest",
                     "q": q, "r": r, "yaw": rng.randrange(6) * 60, "kind": "tile"})
-
-    # tuiles d'herbe sous tout ce qui n'est pas une route
-    for cell in cells:
-        if occupied.get(cell) not in (None, "road"):
-            out.append({"asset": "hex_forest", "q": cell[0], "r": cell[1],
-                        "yaw": 0, "kind": "tile"})
-
-    # decalage aleatoire deterministe des props "jitter"
-    for p in out:
-        j = p.get("jitter", 0.0)
-        if j:
-            p["dx"] = rng.uniform(-j, j) * HEX * 0.5
-            p["dy"] = rng.uniform(-j, j) * HEX * 0.5
     return out
 
 

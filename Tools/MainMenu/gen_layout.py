@@ -1,5 +1,5 @@
-"""Writes main_menu_layout.t3d: the WBP_MainMenu widget tree (sky, sand, grass, title,
-PLAY and QUIT buttons) in the UMG designer clipboard format.
+"""Writes main_menu_layout.t3d: the WBP_MainMenu widget tree (title top left, Play and Quit
+as a list of soft text buttons on the left, over the live island) in the UMG designer clipboard format.
 
 Usage: python gen_layout.py, copy the file to the clipboard, select the WBP_MainMenu root
 in the designer Hierarchy panel and press Ctrl+V.
@@ -48,13 +48,19 @@ VB, VBS = "/Script/UMG.VerticalBox", "/Script/UMG.VerticalBoxSlot"
 BT, BTS = "/Script/UMG.Button", "/Script/UMG.ButtonSlot"
 IM, TB = "/Script/UMG.Image", "/Script/UMG.TextBlock"
 
+ROBOTO = "/Script/Engine.Font'/Engine/EngineFonts/Roboto.Roboto'"
+
+def soft_font(size):
+    return 'Font=(FontObject="%s",TypefaceFontName="Regular",Size=%d)' % (ROBOTO, size)
+
+def soft_brush(alpha):
+    return ("(TintColor=(SpecifiedColor=(R=1.000000,G=1.000000,B=1.000000,A=%.3f)),DrawAs=RoundedBox,"
+            "OutlineSettings=(CornerRadii=(X=14,Y=14,Z=14,W=14),RoundingType=FixedRadius))") % alpha
+
 root = W + ".Root"
-fill = lambda t, b: "LayoutData=(Offsets=(Left=0.000000,Top=0.000000,Right=0.000000,Bottom=0.000000),Anchors=(Minimum=(X=0.000000,Y=%.3f),Maximum=(X=1.000000,Y=%.3f)))" % (t, b)
 canvas_children = [
-    ("Sky", IM, [fill(0.0, 1.0)]),
-    ("Sand", IM, [fill(0.80, 1.0)]),
-    ("Grass", IM, [fill(0.83, 1.0)]),
-    ("MenuBox", VB, ["LayoutData=(Offsets=(Left=0.000000,Top=-40.000000,Right=0.000000,Bottom=0.000000),Anchors=(Minimum=(X=0.500000,Y=0.450000),Maximum=(X=0.500000,Y=0.450000)),Alignment=(X=0.500000,Y=0.500000))", "bAutoSize=True"]),
+    ("TitleText", TB, ["LayoutData=(Offsets=(Left=0.000000,Top=0.000000,Right=0.000000,Bottom=0.000000),Anchors=(Minimum=(X=0.060000,Y=0.090000),Maximum=(X=0.060000,Y=0.090000)))", "bAutoSize=True"]),
+    ("MenuBox", VB, ["LayoutData=(Offsets=(Left=-24.000000,Top=0.000000,Right=0.000000,Bottom=0.000000),Anchors=(Minimum=(X=0.060000,Y=0.480000),Maximum=(X=0.060000,Y=0.480000)))", "bAutoSize=True"]),
 ]
 subs = ""
 for i, (n, c, props) in enumerate(canvas_children):
@@ -63,47 +69,42 @@ props = ['Slots(%d)="%s\'CanvasPanelSlot_%d\'"' % (i, CPS, i) for i in range(len
 obj(CP, "Root", root, props, subs)
 out.append('Begin Object Class=/Script/UMGEditor.WidgetSlotPair Name="WidgetSlotPair_0" ExportPath="/Script/UMGEditor.WidgetSlotPair\'/Engine/Transient.WidgetSlotPair_0\'"\n   WidgetName="Root"\nEnd Object')
 
-for n, col in (("Sky", AZURE), ("Sand", SAND), ("Grass", APPLE)):
-    obj(IM, n, W + "." + n, ["ColorAndOpacity=" + lc(col), "Visibility=HitTestInvisible", "bIsVariable=False"])
-
-# vertical box: title, play, quit
-vb = W + ".MenuBox"
-vchildren = [
-    ("TitleText", TB, ["HorizontalAlignment=HAlign_Center", "Padding=(Bottom=50.000000)"]),
-    ("PlayButton", BT, ["HorizontalAlignment=HAlign_Fill", "Padding=(Bottom=24.000000)"]),
-    ("QuitButton", BT, ["HorizontalAlignment=HAlign_Fill"]),
-]
-subs = ""
-for i, (n, c, props) in enumerate(vchildren):
-    subs += slot_block(VBS, "VerticalBoxSlot_%d" % i, vb, VB, "MenuBox", c, n, props)
-obj(VB, "MenuBox", vb, ['Slots(%d)="%s\'VerticalBoxSlot_%d\'"' % (i, VBS, i) for i in range(3)] + ["bIsVariable=False", "bExpandedInDesigner=True"], subs)
-
+# title: white, no hard outline, a soft navy shadow
 obj(TB, "TitleText", W + ".TitleText", [
-    'Text=NSLOCTEXT("MainMenu", "Title", "FREYPORT")',
+    'Text=NSLOCTEXT("MainMenu", "Title", "Freyport")',
     "ColorAndOpacity=(SpecifiedColor=%s)" % lc(WHITE),
-    font(150, 8),
-    "ShadowOffset=(X=0.000000,Y=8.000000)",
-    "ShadowColorAndOpacity=%s" % lc(NAVY, 0.6),
-    "Justification=Center",
+    'Font=(FontObject="%s",TypefaceFontName="Regular",Size=120)' % FONT,
+    "ShadowOffset=(X=0.000000,Y=5.000000)",
+    "ShadowColorAndOpacity=%s" % lc(NAVY, 0.35),
     "bIsVariable=False",
 ])
 
-for n, label, key, col in (("PlayButton", "PLAY", "Play", APPLE), ("QuitButton", "QUIT", "Quit", CHERRY)):
+# menu: a vertical list of text buttons, a light white stroke behind the hovered one
+vb = W + ".MenuBox"
+buttons = (("PlayButton", "Play"), ("QuitButton", "Quit"))
+subs = ""
+for i, (n, _) in enumerate(buttons):
+    subs += slot_block(VBS, "VerticalBoxSlot_%d" % i, vb, VB, "MenuBox", BT, n, ["HorizontalAlignment=HAlign_Fill", "Padding=(Bottom=10.000000)"])
+obj(VB, "MenuBox", vb, ['Slots(%d)="%s\'VerticalBoxSlot_%d\'"' % (i, VBS, i) for i in range(len(buttons))] + ["bIsVariable=False", "bExpandedInDesigner=True"], subs)
+
+for n, label in buttons:
     lbl = n.replace("Button", "Label")
     bp = W + "." + n
-    subs = slot_block(BTS, "ButtonSlot_0", bp, BT, n, TB, lbl, ["Padding=(Left=80.000000,Top=14.000000,Right=80.000000,Bottom=14.000000)"])
+    subs = slot_block(BTS, "ButtonSlot_0", bp, BT, n, TB, lbl, [
+        "Padding=(Left=24.000000,Top=8.000000,Right=220.000000,Bottom=8.000000)", "HorizontalAlignment=HAlign_Left"])
     obj(BT, n, bp, [
-        "WidgetStyle=(Normal=%s,Hovered=%s,Pressed=%s,NormalPadding=(Left=12.000000,Top=6.000000,Right=12.000000,Bottom=10.000000),PressedPadding=(Left=12.000000,Top=10.000000,Right=12.000000,Bottom=6.000000))"
-        % (brush(col), brush(shade(col, 0.25)), brush(shade(col, -0.18))),
+        "WidgetStyle=(Normal=%s,Hovered=%s,Pressed=%s,NormalPadding=(Left=0.000000,Top=0.000000,Right=0.000000,Bottom=0.000000),PressedPadding=(Left=0.000000,Top=1.000000,Right=0.000000,Bottom=0.000000))"
+        % (soft_brush(0.0), soft_brush(0.28), soft_brush(0.4)),
         'Slots(0)="%s\'ButtonSlot_0\'"' % BTS,
         "bIsVariable=True",
         "bExpandedInDesigner=True",
     ], subs)
     obj(TB, lbl, W + "." + lbl, [
-        'Text=NSLOCTEXT("MainMenu", "%s", "%s")' % (key, label),
+        'Text=NSLOCTEXT("MainMenu", "%s", "%s")' % (label, label),
         "ColorAndOpacity=(SpecifiedColor=%s)" % lc(WHITE),
-        font(64, 4),
-        "Justification=Center",
+        soft_font(34),
+        "ShadowOffset=(X=0.000000,Y=2.000000)",
+        "ShadowColorAndOpacity=%s" % lc(NAVY, 0.45),
         "bIsVariable=False",
     ])
 

@@ -1,6 +1,6 @@
 """Writes the Blueprint nodes of the title screen, in the graph editor clipboard format:
-  main_menu_widget_graph.t3d      WBP_MainMenu: PLAY -> Open Level Lvl_TopDown, QUIT -> Quit Game
-  main_menu_controller_graph.t3d  BP_MainMenuController: BeginPlay -> Create WBP_MainMenu -> Add to Viewport
+  main_menu_widget_graph.t3d      WBP_MainMenu: PLAY -> Open Level Lvl_Medieval, QUIT -> Quit Game
+  main_menu_controller_graph.t3d  BP_MainMenuController: BeginPlay -> Load Level Instance Lvl_Medieval -> Create WBP_MainMenu -> Add to Viewport
 
 Usage: python gen_graphs.py, copy a file to the clipboard, click the EventGraph and press Ctrl+V
 (compile WBP_MainMenu after pasting its layout first, so PlayButton and QuitButton exist).
@@ -36,7 +36,7 @@ for i, (btn, y) in enumerate((("PlayButton", 0), ("QuitButton", 250))):
             "FunctionReference=(MemberParent=\"/Script/CoreUObject.Class'/Script/Engine.GameplayStatics'\",MemberName=\"OpenLevel\")"], [
             pin(e, "execute", "exec", links=[(ev, t)]),
             pin(g(), "then", "exec", True),
-            pin(g(), "LevelName", "name", extra='DefaultValue="Lvl_TopDown",'),
+            pin(g(), "LevelName", "name", extra='DefaultValue="Lvl_Medieval",'),
             pin(g(), "bAbsolute", "bool", extra='DefaultValue="true",'),
         ]))
     else:
@@ -47,23 +47,29 @@ for i, (btn, y) in enumerate((("PlayButton", 0), ("QuitButton", 250))):
         ]))
 open(os.path.join(HERE, "main_menu_widget_graph.t3d"), "w", newline="\r\n").write("\n".join(out) + "\n")
 
-# ---- controller graph: BeginPlay -> CreateWidget(WBP_MainMenu, self) -> AddToViewport
+# ---- controller graph: BeginPlay -> Load Level Instance Lvl_Medieval -> Create WBP_MainMenu -> Add to Viewport
 WCLS = "/Script/UMGEditor.WidgetBlueprintGeneratedClass'/Game/UI/MainMenu/WBP_MainMenu.WBP_MainMenu_C'"
-bt, ce, ct, cself, cret, sp, ae, aself = (g() for _ in range(8))
+bt, le, lt, ce, ct, cself, cret, sp, ae, aself = (g() for _ in range(10))
 out = [
     node("K2Node_Event", "K2Node_Event_0", 0, 0, [
         "EventReference=(MemberParent=\"/Script/CoreUObject.Class'/Script/Engine.Actor'\",MemberName=\"ReceiveBeginPlay\")", "bOverrideFunction=True"],
-        [pin(bt, "then", "exec", True, links=[("K2Node_CreateWidget_0", ce)])]),
-    node("K2Node_Self", "K2Node_Self_0", 100, 200, [], [
+        [pin(bt, "then", "exec", True, links=[("K2Node_CallFunction_1", le)])]),
+    node("K2Node_CallFunction", "K2Node_CallFunction_1", 250, 0, [
+        "FunctionReference=(MemberParent=\"/Script/CoreUObject.Class'/Script/Engine.LevelStreamingDynamic'\",MemberName=\"LoadLevelInstance\")"], [
+        pin(le, "execute", "exec", links=[("K2Node_Event_0", bt)]),
+        pin(lt, "then", "exec", True, links=[("K2Node_CreateWidget_0", ce)]),
+        pin(g(), "LevelName", "string", extra='DefaultValue="/Game/Maps/Lvl_Medieval",'),
+    ]),
+    node("K2Node_Self", "K2Node_Self_0", 450, 250, [], [
         pin(sp, "self", "object", True, links=[("K2Node_CreateWidget_0", cself)])]),
-    node("UMGEditor.K2Node_CreateWidget", "K2Node_CreateWidget_0", 300, 0, [], [
-        pin(ce, "execute", "exec", links=[("K2Node_Event_0", bt)]),
+    node("UMGEditor.K2Node_CreateWidget", "K2Node_CreateWidget_0", 650, 0, [], [
+        pin(ce, "execute", "exec", links=[("K2Node_CallFunction_1", lt)]),
         pin(ct, "then", "exec", True, links=[("K2Node_CallFunction_0", ae)]),
         pin(g(), "Class", "class", extra="PinType.PinSubCategoryObject=\"/Script/CoreUObject.Class'/Script/UMG.UserWidget'\",DefaultObject=\"%s\"," % WCLS),
         pin(cself, "OwningPlayer", "object", extra="PinType.PinSubCategoryObject=\"/Script/CoreUObject.Class'/Script/Engine.PlayerController'\",", links=[("K2Node_Self_0", sp)]),
         pin(cret, "ReturnValue", "object", True, extra="PinType.PinSubCategoryObject=\"%s\"," % WCLS, links=[("K2Node_CallFunction_0", aself)]),
     ]),
-    node("K2Node_CallFunction", "K2Node_CallFunction_0", 700, 0, [
+    node("K2Node_CallFunction", "K2Node_CallFunction_0", 1050, 0, [
         "FunctionReference=(MemberParent=\"/Script/CoreUObject.Class'/Script/UMG.UserWidget'\",MemberName=\"AddToViewport\")"], [
         pin(ae, "execute", "exec", links=[("K2Node_CreateWidget_0", ct)]),
         pin(g(), "then", "exec", True),

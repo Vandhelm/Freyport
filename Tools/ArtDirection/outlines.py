@@ -1,4 +1,5 @@
-"""Navy cartoon outlines on the important objects (shelves, store props, characters).
+"""Navy cartoon outlines on the important objects (shelves, store props, characters,
+crop plots and crops).
 
 Only objects that render into Custom Depth get an outline, so grass, flowers and
 terrain stay clean. A post-process material compares each pixel's Custom Depth
@@ -10,6 +11,9 @@ What it does:
 - creates /Game/ArtDirection/M_Outline (post process, before depth of field:
   colour and depth buffers share the render resolution there);
 - turns on Render CustomDepth on every primitive of the Blueprints in TARGETS;
+- creates BP_OutlinedMeshComponent, a static mesh component that renders into
+  Custom Depth by default: meshes added at runtime with "Add Component by Class"
+  (the crops of BP_CropPlot) use it as their class to get an outline;
 - adds the material to the "PostProcess" volume of the open level.
 
 Run in the open editor (Output Log, Cmd):
@@ -43,7 +47,11 @@ TARGETS = [
     "/Game/Characters/Common/BP_CharacterBase",
     "/Game/Characters/Customer/BP_Customer",
     "/Game/TopDown/Blueprints/BP_TopDownCharacter",
+    "/Game/FarmCrops/Blueprints/BP_CropPlot",
+    "/Game/FarmCrops/Blueprints/BP_CarriedItem",
 ]
+
+OUTLINED_COMPONENT = "/Game/ArtDirection/BP_OutlinedMeshComponent"
 
 # Scene texture ids (ESceneTextureId): SceneDepth 1, CustomDepth 13, PostProcessInput0 14
 HLSL = """
@@ -152,6 +160,22 @@ def mark_blueprints():
         unreal.log(f"[ArtDirection] {path}: custom depth on {count} component(s)")
 
 
+def make_outlined_component():
+    """Static mesh component class with Render CustomDepth on by default (created once)."""
+    if lib.does_asset_exist(OUTLINED_COMPONENT):
+        bp = lib.load_asset(OUTLINED_COMPONENT)
+    else:
+        factory = unreal.BlueprintFactory()
+        factory.set_editor_property("parent_class", unreal.StaticMeshComponent)
+        folder, name = OUTLINED_COMPONENT.rsplit("/", 1)
+        bp = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, None, factory)
+    cdo = unreal.get_default_object(unreal.BlueprintEditorLibrary.generated_class(bp))
+    cdo.set_editor_property("render_custom_depth", True)
+    unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+    lib.save_loaded_asset(bp, only_if_is_dirty=False)
+    unreal.log(f"[ArtDirection] {OUTLINED_COMPONENT} ready")
+
+
 def add_to_post_process(mat):
     for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
         if a.get_actor_label() == "PostProcess":
@@ -166,6 +190,7 @@ def add_to_post_process(mat):
 
 def apply():
     mat = make_material()
+    make_outlined_component()
     mark_blueprints()
     add_to_post_process(mat)
 

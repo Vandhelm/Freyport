@@ -17,7 +17,8 @@ What it does:
 - adds the material to the "PostProcess" volume of the open level.
 
 Run in the open editor (Output Log, Cmd):
-  py "Tools/ArtDirection/outlines.py"
+  py "Tools/ArtDirection/outlines.py"            everything
+  py "Tools/ArtDirection/outlines.py" material   only rebuild the outline material
 """
 import importlib
 import os
@@ -34,6 +35,12 @@ MAT_DIR = "/Game/ArtDirection"
 MAT_NAME = "M_Outline"
 THICKNESS = 2.0     # pixels at the render resolution
 DEPTH_TOL = 0.04    # relative depth gap that counts as an edge
+# Tinted outline: a dark, richer version of the object's own colour
+# (dark blue on azure shelves, dark brown on soil, dark green on sprouts),
+# pulled a little towards navy so the whole game shares one ink colour.
+DARKEN = 0.3        # outline brightness relative to the object
+SATURATION = 1.5    # outline saturation relative to the object
+NAVY_MIX = 0.25    # 0 = pure object tint, 1 = plain navy
 
 TARGETS = [
     "/Game/Storage/Blueprints/BP_Shelf_BulkBin",
@@ -62,16 +69,24 @@ float sd = SD.r;
 // is a marked object the visible surface here?
 bool marked = (cd < 1e5) && (cd <= sd * 1.01);
 float edge = 0;
+float best = 1e6;
+float2 bestOff = float2(0, 0);
 const float2 offs[8] = {float2(1,0), float2(-1,0), float2(0,1), float2(0,-1),
                         float2(1,1), float2(-1,1), float2(1,-1), float2(-1,-1)};
 for (int i = 0; i < 8; i++)
 {
     float n = SceneTextureLookup(uv + offs[i] * px, 13, false).r;
     if (n > 1e5) continue;                                  // neighbour not marked
-    if (marked) { if (n < cd * (1.0 - DepthTol)) edge = 1; } // inner break of an object
-    else if (n < sd - 5.0) edge = 1;                         // silhouette, unless occluded
+    bool hit = marked ? (n < cd * (1.0 - DepthTol))   // inner break of an object
+                      : (n < sd - 5.0);              // silhouette, unless occluded
+    if (hit && n < best) { edge = 1; best = n; bestOff = offs[i]; }
 }
-return lerp(SceneColor.rgb, OutlineColor, edge);
+if (edge == 0) return SceneColor.rgb;
+// colour of the object the outline belongs to, darkened and saturated
+float3 obj = SceneTextureLookup(uv + bestOff * px * 2.0, 14, false).rgb;
+float luma = dot(obj, float3(0.2126, 0.7152, 0.0722));
+float3 tint = max(lerp(luma.xxx, obj, Saturation), 0.0) * Darken;
+return lerp(tint, OutlineColor, NavyMix);
 """
 
 lib = unreal.EditorAssetLibrary
@@ -98,7 +113,8 @@ def make_material():
     custom.set_editor_property("code", HLSL)
     custom.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
     custom.set_editor_property("description", "Outline")
-    names = ["SceneColor", "CD", "SD", "Thickness", "DepthTol", "OutlineColor"]
+    names = ["SceneColor", "CD", "SD", "Thickness", "DepthTol", "OutlineColor",
+             "Darken", "Saturation", "NavyMix"]
     inputs = []
     for n in names:
         ci = unreal.CustomInput()
@@ -113,7 +129,8 @@ def make_material():
     mel.connect_material_expressions(cdepth, "Color", custom, "CD")
     mel.connect_material_expressions(sdepth, "Color", custom, "SD")
 
-    params = [("Thickness", THICKNESS, 400), ("DepthTol", DEPTH_TOL, 500)]
+    params = [("Thickness", THICKNESS, 400), ("DepthTol", DEPTH_TOL, 500),
+              ("Darken", DARKEN, 800), ("Saturation", SATURATION, 900), ("NavyMix", NAVY_MIX, 1000)]
     for name, value, y in params:
         p = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -700, y)
         p.set_editor_property("parameter_name", name)
@@ -196,5 +213,8 @@ def apply():
 
 
 if __name__ == "__main__":
-    apply()
+    if "material" in sys.argv[1:]:
+        add_to_post_process(make_material())
+    else:
+        apply()
     unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()

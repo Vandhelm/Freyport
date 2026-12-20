@@ -2,7 +2,8 @@
 
 Usage (apres import_kaykit.py, editeur ferme sur ce projet) :
   UnrealEditor-Cmd.exe Freyport.uproject -run=pythonscript -script="Tools/LevelGen/build_level.py"
-puis road_nav.py (la route a change). Les terres a vendre (expansions.py) sont replacees a la fin.
+puis road_nav.py (la route a change). La progression (progression.py : pads d'achat, parcelles,
+etageres, caisse) est replacee apres les tuiles, les terres a vendre (expansions.py) a la fin.
 """
 import math
 import os
@@ -19,6 +20,7 @@ import cliff_lip  # noqa: E402
 import nature_scatter  # noqa: E402
 import shop_floor  # noqa: E402
 import expansions  # noqa: E402
+import progression  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ArtDirection"))
 import outlines  # noqa: E402
@@ -80,12 +82,18 @@ def spawn(cls, loc, rot=None, folder="Monde", label=None):
 
 
 def place_customer_spawner():
-    """Les clients arrivent par la sortie est de la route principale."""
+    """The customers come in where the street leaves the island; the trash bin stands by the fields."""
     for a in actors.get_all_level_actors():
         if a.get_actor_label() == "CustomerSpawner":
             x, y = L.to_world(*L.ROAD_EXIT)
             z = a.get_actor_location().z
-            a.set_actor_location(unreal.Vector(x + 67.0, y, z), False, False)
+            ang = math.radians(L.EXIT_ANGLE)
+            a.set_actor_location(unreal.Vector(x + 67.0 * math.cos(ang), y + 67.0 * math.sin(ang), z),
+                                 False, False)
+            a.set_actor_rotation(unreal.Rotator(0.0, 0.0, L.EXIT_ANGLE + 180.0), False)
+        elif a.get_actor_label() == "TrashBin":
+            x, y = L.to_world(*L.TRASH_CELL)
+            a.set_actor_location(unreal.Vector(x, y, 0.0), False, False)
 
 
 def main():
@@ -121,6 +129,8 @@ def main():
 
     water.spawn_water()
     shop_floor.seams(floor_mat)
+    # ce que le joueur achete : parcelles, etageres, caisse et leurs pads (avant les touffes, qui les evitent)
+    progression.main({c for e in expansions.EXPANSIONS for c in e["cells"]})
     # touffes : apres les props, pour eviter arbres et rochers
     cliff_lip.main()
     nature_scatter.main()

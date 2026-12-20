@@ -11,6 +11,8 @@ Each group in EXPANSIONS is placed in the folder "Expansions/<name>":
 
 Groups never share a side with each other's lips: sides between two groups have no lip.
 The NavMeshBounds grows to cover every group.
+A group shows up once what it `requires` is bought: another group, or a step of progression.py
+(its pad, Pad_<name>, must be placed first).
 
 Usage (after create_assets.py, editor closed on this project):
   UnrealEditor-Cmd.exe Freyport.uproject -run=pythonscript -script="<project>/Tools/LevelGen/expansions.py"
@@ -33,7 +35,7 @@ MAP_PATH = "/Game/Maps/Lvl_Medieval"
 FOLDER = "Expansions"
 LAND_C = "/Game/LandExpansion/BP_LandExpansion.BP_LandExpansion_C"
 GHOST_MAT = "/Game/LandExpansion/M_LandGhost"
-PLOT_TEMPLATE = "CropPlot_Empty_Field"       # placed plot copied for every new plot
+PLOT_C = "/Game/FarmCrops/Blueprints/BP_CropPlot.BP_CropPlot_C"
 PLOT_DATA = "/Game/FarmCrops/Data/"
 TUFT_MESH = "/Game/Environment/Meshes/SM_GrassTuft_"
 TUFT_MAT = "/Game/Environment/Materials/MI_GrassTuft_"
@@ -43,16 +45,20 @@ PAD_INSET = 0.30               # pad distance from its cell's centre, in HEX, to
 PLOT_CLEAR = 0.47              # no tufts within this radius (in HEX) of a plot's centre
 SEED = 31337
 
-# name, cells (axial q, r), cost, pad cell, plots {cell: plot data}, required group
+LABEL = "NEW LAND"
+
+# name, cells (axial q, r), cost, pad cell, plots {cell: plot data}, required group or progression step
+C = L.cell
 EXPANSIONS = [
-    dict(name="SouthCorner", cells=[(1, 8)], cost=35, pad=(1, 7),
-         plots={(1, 8): "DA_Plot_Trellis_1"}),
-    dict(name="EastField", cells=[(6, 2), (6, 3), (6, 4)], cost=80, pad=(5, 4),
-         plots={(6, 3): "DA_Plot_Field_1"}),
-    dict(name="SouthEastShore", cells=[(5, 5), (4, 6), (5, 6), (3, 7), (4, 7)], cost=200, pad=(3, 6),
-         plots={(5, 6): "DA_Plot_RaisedBed_1", (4, 7): "DA_Plot_Bed_1"}),
-    dict(name="FarEast", cells=[(7, 2), (7, 3), (7, 4), (8, 2), (8, 3)], cost=450, pad=(6, 4),
-         plots={(7, 3): "DA_Plot_Field_1", (8, 2): "DA_Plot_Trellis_1"}, requires="EastField"),
+    # more farmland in front of the fields, then further along the shore
+    dict(name="FrontFields", cells=[C(0, -4), C(1, -4), C(2, -4), C(3, -4)], cost=250, pad=C(0, -3),
+         plots={C(1, -4): "DA_Plot_Field_1", C(2, -4): "DA_Plot_RaisedBed_1"}, requires="Shelf_Tomato"),
+    dict(name="EastMeadow", cells=[C(8, 0), C(8, -1), C(8, -2), C(7, -3), C(8, -3)], cost=300, pad=C(7, -2),
+         plots={C(8, -1): "DA_Plot_Field_1", C(7, -3): "DA_Plot_Trellis_1"}, requires="Shelf_Pumpkin"),
+    dict(name="SouthShore", cells=[C(4, -4), C(5, -4), C(6, -4), C(4, -5), C(5, -5)], cost=500, pad=C(3, -4),
+         plots={C(5, -4): "DA_Plot_RaisedBed_1", C(4, -5): "DA_Plot_Bed_1"}, requires="FrontFields"),
+    dict(name="FarEast", cells=[C(9, -1), C(9, -2), C(9, -3), C(10, -2), C(10, -3)], cost=700, pad=C(8, -2),
+         plots={C(9, -2): "DA_Plot_Field_1", C(10, -3): "DA_Plot_Trellis_1"}, requires="EastMeadow"),
 ]
 
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -79,17 +85,30 @@ def validate():
                 raise RuntimeError(f"{e['name']}: {c} also in {owner[c]}")
             owner[c] = e["name"]
         req = e.get("requires")
-        if req and req not in names:
+        if req and req not in names and req not in progression_steps():
             raise RuntimeError(f"{e['name']}: unknown requirement {req}")
-        ground = island | (set(names[req]["cells"]) if req else set())
+        ground = island | (set(names[req]["cells"]) if req in names else set())
         if e["pad"] not in ground:
             raise RuntimeError(f"{e['name']}: pad {e['pad']} is not on land owned before")
         if not any(n in e["cells"] for n in neighbours(e["pad"])):
             raise RuntimeError(f"{e['name']}: pad {e['pad']} does not touch the group")
+        if e["pad"] in plot_cells():
+            raise RuntimeError(f"{e['name']}: pad {e['pad']} stands on a plot")
         for c in e["plots"]:
             if c not in e["cells"]:
                 raise RuntimeError(f"{e['name']}: plot {c} outside the group")
     return owner
+
+
+def plot_cells():
+    import progression
+    return ({st["cell"] for st in progression.STEPS if st["kind"] == "plot"}
+            | {c for e in EXPANSIONS for c in e["plots"]})
+
+
+def progression_steps():
+    import progression
+    return {st["name"] for st in progression.STEPS}
 
 
 def clear_old():
@@ -253,12 +272,15 @@ def spawn_ghost(e, i, cell):
     return a
 
 
-def spawn_plot(e, i, cell, data, template):
+def spawn_plot(e, i, cell, data):
     x, y = L.to_world(*cell)
-    a = actors.duplicate_actor(template)
-    a.set_actor_location(unreal.Vector(x, y, 0), False, True)
-    a.set_actor_rotation(unreal.Rotator(0, 0, 0), True)
+    a = actors.spawn_actor_from_class(unreal.load_class(None, PLOT_C), unreal.Vector(x, y, 0))
     a.set_editor_property("Plot", lib.load_asset(PLOT_DATA + data))
+    a.set_editor_property("Crop", None)
+    try:
+        a.rerun_construction_scripts()
+    except Exception:
+        pass
     a.set_folder_path(f"{FOLDER}/{e['name']}")
     a.set_actor_label(f"CropPlot_{e['name']}_{i}")
     return a
@@ -317,17 +339,15 @@ def main():
     clear_old()
     lip = cliff_lip.main(skip=frozenset(owner), reimport=False)
     kinds = nature_meshes()
-    template = next((a for a in actors.get_all_level_actors() if a.get_actor_label() == PLOT_TEMPLATE), None)
-    if template is None:
-        raise RuntimeError(f"no {PLOT_TEMPLATE} to copy the new plots from")
-    placed = {}
+    placed = {a.get_actor_label()[len("Pad_"):]: a for a in actors.get_all_level_actors()
+              if a.get_actor_label().startswith("Pad_")}
     for e in EXPANSIONS:
         rng = random.Random(f"{SEED}-{e['name']}")
         pad = pad_location(e)
         order = sorted(e["cells"], key=lambda c: math.hypot(L.to_world(*c)[0] - pad.x, L.to_world(*c)[1] - pad.y))
         tiles = [spawn_tile(e, i, c, rng, owner, lip, kinds) for i, c in enumerate(order)]
         ghosts = [spawn_ghost(e, i, c) for i, c in enumerate(order)]
-        plots = [spawn_plot(e, i, c, e["plots"][c], template)
+        plots = [spawn_plot(e, i, c, e["plots"][c])
                  for i, c in enumerate([c for c in order if c in e["plots"]])]
         shore = shore_lip(e, lip)
         land = actors.spawn_actor_from_class(unreal.load_class(None, LAND_C), pad)
@@ -338,7 +358,10 @@ def main():
         land.set_editor_property("Ghosts", ghosts)
         land.set_editor_property("Drops", plots)
         land.set_editor_property("HideOnBuy", [shore] if shore else [])
+        land.set_editor_property("Label", LABEL)
         if e.get("requires"):
+            if e["requires"] not in placed:
+                raise RuntimeError(f"{e['name']}: {e['requires']} is not placed (run progression.py first)")
             land.set_editor_property("Requires", placed[e["requires"]])
         placed[e["name"]] = land
         out(f"{e['name']}: {len(tiles)} tiles, {len(plots)} plots, cost {e['cost']}, pad {pad.x:.0f},{pad.y:.0f}")

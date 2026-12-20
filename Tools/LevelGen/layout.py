@@ -73,6 +73,17 @@ def line(start, k, n):
 
 ROAD_EXIT = (5, 1)          # bord est : les clients arrivent par la
 
+# Cellule d'un meuble du magasin -> cellule de route voisine dont la route entre dans la
+# sienne (une impasse vers le meuble) : les clients ne marchent que sur la route, le point
+# ou ils se servent est pose au bout de cette impasse (voir store_layout.py).
+SHOP_DOORS = {
+    (0, 4): (0, 3),     # Carrot
+    (1, 3): (1, 2),     # Corn
+    (2, 4): (2, 3),     # Pumpkin
+    (1, 5): (1, 4),     # Tomato
+    (-1, 4): (0, 3),    # caisse
+}
+
 
 def road_links():
     """Cellule de route -> angles (deg, repere Unreal) des bords relies par la route."""
@@ -80,6 +91,7 @@ def road_links():
         line((1, 1), 0, 7),                               # chemin principal -> est
         line((4, 1), 2, 5),                               # vers le magasin (nord-ouest)
         line((0, 5), 3, 2),                               # sous le magasin
+        line((2, 1), 2, 3),                               # devant Corn, Carrot et la caisse
     ]
     links = {}
     for p in paths:
@@ -89,6 +101,9 @@ def road_links():
             links.setdefault(b, set()).add(60 * dir_index(b, a))
     # la route principale quitte l'ile vers l'est
     links[ROAD_EXIT].add(0)
+    # une impasse vers chaque meuble du magasin
+    for shop, door in SHOP_DOORS.items():
+        links[door].add(60 * dir_index(door, shop))
     return links
 
 
@@ -104,6 +119,10 @@ def build_layout():
                     "yaw": yaw, "kind": "tile"})
     for q, r in island_cells():
         if (q, r) in links:
+            continue
+        if (q, r) in SHOP_DOORS:      # sol du magasin : tuile simple, peinte en plancher
+            out.append({"asset": "hex_forest", "q": q, "r": r, "yaw": 0, "kind": "tile",
+                        "floor": True})
             continue
         out.append({"asset": "hex_forest_detail" if rng.random() < 0.3 else "hex_forest",
                     "q": q, "r": r, "yaw": rng.randrange(6) * 60, "kind": "tile"})

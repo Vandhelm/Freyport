@@ -80,6 +80,8 @@ def main():
     roads = L.road_links()
     xforms = []
     for cell in island:
+        if cell in L.SHOP_DOORS:      # sol du magasin : pas de rebord d'herbe
+            continue
         cx, cy = L.to_world(*cell)
         for k, (dq, dr) in enumerate(L.DIRS):
             if (cell[0] + dq, cell[1] + dr) in island:

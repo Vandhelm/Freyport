@@ -17,6 +17,7 @@ import water  # noqa: E402
 import grass_tufts  # noqa: E402
 import cliff_lip  # noqa: E402
 import nature_scatter  # noqa: E402
+import shop_floor  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ArtDirection"))
 import outlines  # noqa: E402
@@ -98,6 +99,7 @@ def main():
         raise RuntimeError("Impossible de creer le level")
 
     meshes = {}
+    floor_mat = shop_floor.floor_material()
     placements = L.build_layout()
     counts = {}
     for p in placements:
@@ -111,10 +113,13 @@ def main():
         else:
             z, folder = 0.0, FOLDERS["nature"]
         counts[name] = counts.get(name, 0) + 1
-        spawn_mesh(mesh, unreal.Vector(x, y, z), p["yaw"], L.SCALE * p.get("scale", 1.0),
-                   folder, f"{name}_{counts[name]:03d}")
+        actor = spawn_mesh(mesh, unreal.Vector(x, y, z), p["yaw"], L.SCALE * p.get("scale", 1.0),
+                           folder, f"{name}_{counts[name]:03d}")
+        if p.get("floor"):
+            shop_floor.paint(actor, floor_mat)
 
     water.spawn_water()
+    shop_floor.seams(floor_mat)
     # touffes : apres les props, pour eviter arbres et rochers
     cliff_lip.main()
     nature_scatter.main()

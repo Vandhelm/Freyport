@@ -54,7 +54,9 @@ def import_obj(path, dest_dir, name):
         raise RuntimeError(f"Import rate : {name}")
     # garder les normales du fichier : recalculees, les faces avant/arriere
     # superposees (double_sided) s'annulent et le maillage sort noir
-    sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    # le subsystem n'existe pas en commandlet (UE 5.8) : repli sur la bibliotheque statique
+    sub = (unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+           or unreal.EditorStaticMeshLibrary)
     bs = sub.get_lod_build_settings(mesh, 0)
     if bs.recompute_normals:
         bs.recompute_normals = False

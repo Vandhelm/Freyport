@@ -393,7 +393,7 @@ def free_points(actors, spacing, seed, density=meadow_density, margin=OBJECT_MAR
             if rng.random() > density(x, y):
                 continue
             cell = axial_round(x, y)
-            if cell not in island or cell in mountains:
+            if cell not in island or cell in mountains or cell in L.SHOP_DOORS:   # sol du magasin
                 continue
             cx, cy = L.to_world(*cell)
             if not inside_hex(x - cx, y - cy, rim_keep if cell in border else 1.0):

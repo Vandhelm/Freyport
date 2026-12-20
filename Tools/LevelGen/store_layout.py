@@ -1,11 +1,12 @@
 """Where the storages of the shop stand on the hex grid (no Unreal dependency).
 
 Rule: one storage per cell. Each storage gets its own island cell that is neither a road
-nor taken by anything else, and that touches a road tile: the customers only walk on the
-road, so every storage is pushed from its cell centre towards the closest road path.
+nor taken by anything else, stands at the centre of it and faces the camera. The hex tile
+of the cell is a plank floor (shop_floor.py). The customers only walk on the road and on the shop
+floor, so the road comes to each storage: layout.SHOP_DOORS gives every storage cell a
+neighbouring road tile whose road runs into it (a dead end), and the customer steps from
+the end of it onto the floor.
 """
-import math
-
 import layout as L
 
 # actor label -> cell (q, r)
@@ -18,39 +19,16 @@ STORAGE_CELLS = {
 CHECKOUT_CELL = (-1, 4)
 
 YAW = 135.0          # every storage faces the game camera
-ROAD_PUSH = 110.0    # uu from the cell centre towards the road (the cell inradius is ~267)
+FLOOR_TOP = 0.0      # the floor tiles are level with the lawn
 
 
 def neighbours(c):
     return [(c[0] + dq, c[1] + dr) for dq, dr in L.DIRS]
 
 
-def road_segments():
-    """Road paths as world segments, centre to centre of linked road tiles."""
-    links = L.road_links()
-    segs = set()
-    for c, edges in links.items():
-        for e in edges:
-            n = (c[0] + L.DIRS[e // 60][0], c[1] + L.DIRS[e // 60][1])
-            segs.add(tuple(sorted((c, n))))
-    return [(L.to_world(*a), L.to_world(*b)) for a, b in segs]
-
-
-def closest_on_segment(p, a, b):
-    ax, ay = a
-    dx, dy = b[0] - ax, b[1] - ay
-    t = max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy)))
-    return ax + t * dx, ay + t * dy
-
-
 def placement(cell):
-    """World (x, y) of a storage in its cell: centre pushed towards the closest road path."""
-    cx, cy = L.to_world(*cell)
-    best = min((closest_on_segment((cx, cy), a, b) for a, b in road_segments()),
-               key=lambda q: math.hypot(q[0] - cx, q[1] - cy))
-    d = math.hypot(best[0] - cx, best[1] - cy)
-    k = min(ROAD_PUSH, d) / d if d else 0.0
-    return cx + (best[0] - cx) * k, cy + (best[1] - cy) * k
+    """World (x, y) of a storage: the centre of its cell."""
+    return L.to_world(*cell)
 
 
 def cell_of(x, y):
@@ -68,7 +46,7 @@ def cell_of(x, y):
 
 
 def check(cells):
-    """Raises if two entries share a cell, or a cell is off the island, a road, or off the road."""
+    """Raises if two entries share a cell, or a cell is off the island, a road, or has no door."""
     roads = L.road_links()
     seen = {}
     for name, c in cells.items():
@@ -79,8 +57,9 @@ def check(cells):
             raise ValueError(f"{name}: cell {c} is off the island")
         if c in roads:
             raise ValueError(f"{name}: cell {c} is a road")
-        if not any(n in roads for n in neighbours(c)):
-            raise ValueError(f"{name}: cell {c} does not touch the road")
+        door = L.SHOP_DOORS.get(c)
+        if door is None or door not in roads or door not in neighbours(c):
+            raise ValueError(f"{name}: cell {c} has no road door next to it (layout.SHOP_DOORS)")
 
 
 check({**STORAGE_CELLS, "Checkout": CHECKOUT_CELL})

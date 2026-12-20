@@ -5,7 +5,7 @@ a crop plot or the trash bin.
 
 Usage (editor closed on this project):
   UnrealEditor-Cmd.exe Freyport.uproject -run=pythonscript -script="Tools/LevelGen/place_storage.py"
-then road_nav.py (a shelf used to stand on the road).
+after build_level.py (it lays the shop floor), then road_nav.py.
 """
 import os
 import sys
@@ -37,9 +37,10 @@ def main():
     for name, cell in wanted.items():
         x, y = S.placement(cell)
         a = by_label[name]
-        a.set_actor_location(unreal.Vector(x, y, 0.0), False, False)
+        a.set_actor_location(unreal.Vector(x, y, S.FLOOR_TOP), False, False)
         a.set_actor_rotation(unreal.Rotator(0.0, 0.0, S.YAW), False)
-        log(f"{name}: cell {cell} at ({x:.0f}, {y:.0f})")
+        served = a.call_method("GetServiceLocation")
+        log(f"{name}: cell {cell} at ({x:.0f}, {y:.0f}), served at ({served.x:.0f}, {served.y:.0f})")
 
     taken = {}
     for a in actors.get_all_level_actors():

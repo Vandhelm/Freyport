@@ -29,6 +29,13 @@ RECOLOR = {
     "MI_Store_Blue": (P.CARAMEL, 0.75),     # crates
 }
 
+# trash bin: its own material (M_TrashBin, constant nodes). Full metal made it
+# reflect the ground and read almost black from above: mostly painted now.
+TRASH_BIN = "/Game/Storage/Materials/M_TrashBin"
+TRASH_COLOR = P.PALE_GREY
+TRASH_METALLIC = 0.2
+TRASH_ROUGHNESS = 0.6
+
 mel = unreal.MaterialEditingLibrary
 
 
@@ -46,5 +53,20 @@ def apply():
         unreal.log(f"[ArtDirection] {name} -> {hex_color}, roughness {rough}")
 
 
+def apply_trash_bin():
+    mat = unreal.EditorAssetLibrary.load_asset(TRASH_BIN)
+    if mat is None:
+        raise RuntimeError(f"Asset introuvable : {TRASH_BIN}")
+    MP = unreal.MaterialProperty
+    mel.get_material_property_input_node(mat, MP.MP_BASE_COLOR).set_editor_property(
+        "constant", unreal.LinearColor(*P.linear(TRASH_COLOR), 1.0))
+    mel.get_material_property_input_node(mat, MP.MP_METALLIC).set_editor_property("r", TRASH_METALLIC)
+    mel.get_material_property_input_node(mat, MP.MP_ROUGHNESS).set_editor_property("r", TRASH_ROUGHNESS)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(TRASH_BIN, only_if_is_dirty=False)
+    unreal.log(f"[ArtDirection] M_TrashBin -> {TRASH_COLOR}, metallic {TRASH_METALLIC}")
+
+
 if __name__ == "__main__":
     apply()
+    apply_trash_bin()

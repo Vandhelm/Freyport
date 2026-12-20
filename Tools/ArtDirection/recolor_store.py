@@ -30,11 +30,12 @@ RECOLOR = {
 }
 
 # trash bin: its own material (M_TrashBin, constant nodes). Full metal made it
-# reflect the ground and read almost black from above: mostly painted now.
+# reflect the ground and read almost black from above. Half metal on a mid grey keeps
+# the highlights that draw its ribs and lid without going dark.
 TRASH_BIN = "/Game/Storage/Materials/M_TrashBin"
 TRASH_COLOR = P.PALE_GREY
-TRASH_METALLIC = 0.2
-TRASH_ROUGHNESS = 0.6
+TRASH_METALLIC = 0.6
+TRASH_ROUGHNESS = 0.35
 
 mel = unreal.MaterialEditingLibrary
 

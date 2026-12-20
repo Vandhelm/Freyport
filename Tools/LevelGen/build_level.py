@@ -11,6 +11,12 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import layout as L  # noqa: E402
+import ambience  # noqa: E402
+import water  # noqa: E402
+import grass_tufts  # noqa: E402
+import bushes  # noqa: E402
+import cliff_lip  # noqa: E402
+import nature_scatter  # noqa: E402
 
 MAP_PATH = "/Game/Maps/Lvl_Medieval"
 TILES = "/Game/KayKit/Tiles/"
@@ -93,6 +99,13 @@ def main():
         spawn_mesh(mesh, unreal.Vector(x, y, z), p["yaw"], L.SCALE * p.get("scale", 1.0),
                    folder, f"{name}_{counts[name]:03d}")
 
+    water.spawn_water()
+    # touffes : apres les props, pour eviter arbres et rochers
+    cliff_lip.main()
+    bushes.main()
+    nature_scatter.main()
+    grass_tufts.main()
+
     # ---------- Eclairage / ambiance ----------
     sun = spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 3000),
                 unreal.Rotator(0, -42, 35), "Eclairage", "Soleil")
@@ -110,6 +123,7 @@ def main():
     ppv = spawn(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), folder="Eclairage",
                 label="PostProcess")
     ppv.set_editor_property("unbound", True)
+    ambience.apply()
 
     # ---------- Gameplay ----------
     sx, sy = L.to_world(*L.PLAYER_START_CELL)

@@ -2,7 +2,7 @@
 
 Usage (apres import_kaykit.py, editeur ferme sur ce projet) :
   UnrealEditor-Cmd.exe Freyport.uproject -run=pythonscript -script="Tools/LevelGen/build_level.py"
-puis road_nav.py (la route a change).
+puis road_nav.py (la route a change). Les terres a vendre (expansions.py) sont replacees a la fin.
 """
 import math
 import os
@@ -18,6 +18,7 @@ import grass_tufts  # noqa: E402
 import cliff_lip  # noqa: E402
 import nature_scatter  # noqa: E402
 import shop_floor  # noqa: E402
+import expansions  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ArtDirection"))
 import outlines  # noqa: E402
@@ -124,6 +125,8 @@ def main():
     cliff_lip.main()
     nature_scatter.main()
     grass_tufts.main()
+    # terres a vendre autour de l'ile (refait aussi le rebord d'herbe face a elles)
+    expansions.main()
 
     # ---------- Eclairage / ambiance ----------
     sun = spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 3000),

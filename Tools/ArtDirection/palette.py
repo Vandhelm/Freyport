@@ -15,6 +15,14 @@ APPLE = "#4CD93F"       # grass, positive buttons
 WHITE = "#FFFFFF"       # UI text
 NAVY = "#16285A"        # outlines, dark anchor
 
+# scenery
+ROCK = "#7E93C9"        # rocks, mountains: periwinkle, cool against the warm lawn
+LEAF = "#14B8A6"        # tree crowns: saturated teal, bluer than the lawn so trees stand out
+LEAF_DARK = "#0B7F86"   # dark tree crowns
+TRUNK = "#A4512E"       # trunks, dark wood
+SAND = "#EBC284"        # dirt roads
+SKY_HAZE = "#9FD8FF"    # distant fog
+
 
 def srgb_to_linear(c):
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4

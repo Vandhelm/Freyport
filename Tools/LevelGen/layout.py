@@ -76,6 +76,12 @@ def road_links():
     return links
 
 
+# Pas d'arbres sur l'ile : ils sont encore tires au sort (pour que rochers et
+# montagnes gardent leur place) mais retires du placement final.
+TREE_ASSETS = {"forest", "detail_forestA", "detail_forestB",
+               "detail_treeA", "detail_treeB", "detail_treeC"}
+
+
 def build_layout():
     rng = random.Random(SEED)
     cells = [(q, r) for q in range(-RADIUS, RADIUS + 1)
@@ -146,7 +152,7 @@ def build_layout():
         if j:
             p["dx"] = rng.uniform(-j, j) * HEX * 0.5
             p["dy"] = rng.uniform(-j, j) * HEX * 0.5
-    return out
+    return [p for p in out if p["asset"] not in TREE_ASSETS]
 
 
 PLAYER_START_CELL = (2, 1)

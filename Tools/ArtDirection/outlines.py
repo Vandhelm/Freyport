@@ -11,8 +11,8 @@ What it does:
 - creates /Game/ArtDirection/M_Outline (post process, before depth of field:
   colour and depth buffers share the render resolution there);
 - turns on Render CustomDepth on every primitive of the Blueprints in TARGETS and
-  writes their stencil: furniture (1) gets a thick outline, everything else (2:
-  characters, plots, crops) a thin one. Needs r.CustomDepth=3 (DefaultEngine.ini);
+  writes their stencil: furniture (1) gets a thick outline, the player (3) a thick
+  plain navy one, everything else (2: customers, plots, crops) a thin one. Needs r.CustomDepth=3 (DefaultEngine.ini);
 - creates BP_OutlinedMeshComponent, a static mesh component that renders into
   Custom Depth by default: meshes added at runtime with "Add Component by Class"
   (the crops of BP_CropPlot) use it as their class to get an outline;
@@ -47,6 +47,7 @@ NAVY_MIX = 0.25    # 0 = pure object tint, 1 = plain navy
 
 STENCIL_FURNITURE = 1   # thick outline
 STENCIL_OTHER = 2       # thin outline
+STENCIL_PLAYER = 3      # thick outline in plain navy (a white body would give a grey tint)
 
 # Blueprint -> stencil
 TARGETS = {
@@ -60,7 +61,7 @@ TARGETS = {
     "/Game/Storage/Blueprints/BP_TrashBin": STENCIL_FURNITURE,
     "/Game/Characters/Common/BP_CharacterBase": STENCIL_OTHER,
     "/Game/Characters/Customer/BP_Customer": STENCIL_OTHER,
-    "/Game/TopDown/Blueprints/BP_TopDownCharacter": STENCIL_OTHER,
+    "/Game/TopDown/Blueprints/BP_TopDownCharacter": STENCIL_PLAYER,
     "/Game/FarmCrops/Blueprints/BP_CropPlot": STENCIL_OTHER,
     "/Game/FarmCrops/Blueprints/BP_CarriedItem": STENCIL_OTHER,
 }
@@ -81,19 +82,22 @@ float best = 1e6;
 float2 bestP = uv;
 const float2 offs[8] = {float2(1,0), float2(-1,0), float2(0,1), float2(0,-1),
                         float2(1,1), float2(-1,1), float2(1,-1), float2(-1,-1)};
-// ring 0: thin, any marked object; ring 1: thick, furniture only (stencil 1)
+// ring 0: thin, any marked object; ring 1: thick, furniture (stencil 1) and player (3)
 for (int r = 0; r < 2; r++)
 for (int i = 0; i < 8; i++)
 {
     float2 p = uv + offs[i] * inv * (r == 0 ? ThinThickness : Thickness);
     float n = SceneTextureLookup(p, 13, false).r;
     if (n > 1e5) continue;                                  // neighbour not marked
-    if (r == 1 && abs(SceneTextureLookup(p, 25, false).r - 1.0) > 0.5) continue;
+    float st = SceneTextureLookup(p, 25, false).r;
+    if (r == 1 && (st < 0.5 || abs(st - 2.0) < 0.5)) continue;  // thick ring: not for stencil 0 or 2
     bool hit = marked ? (n < cd * (1.0 - DepthTol))   // inner break of an object
                       : (n < sd - 5.0);              // silhouette, unless occluded
     if (hit && n < best) { edge = 1; best = n; bestP = p; }
 }
 if (edge == 0) return SceneColor.rgb + ST.r * 0.0;
+// the player is outlined in plain navy
+if (abs(SceneTextureLookup(bestP, 25, false).r - 3.0) < 0.5) return OutlineColor;
 // colour of the object the outline belongs to, darkened and saturated
 float3 obj = SceneTextureLookup(uv + (bestP - uv) * 2.0, 14, false).rgb;
 float luma = dot(obj, float3(0.2126, 0.7152, 0.0722));

@@ -25,7 +25,7 @@ FOLDER = "/Game/Storage/Materials/"
 RECOLOR = {
     "MI_Store_RedWood": (P.AZURE, 0.7),     # shelf frames, counters
     "MI_Store_Beige": (P.LIGHT_WOOD, 0.75), # shelf planks, bodies
-    "MI_Store_Orange": (P.CHERRY, 0.7),     # produce bin
+    "MI_Store_Orange": (P.AZURE, 0.7),      # produce bin fronts, same as frames
     "MI_Store_Blue": (P.CARAMEL, 0.75),     # crates
 }
 

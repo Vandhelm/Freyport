@@ -20,7 +20,7 @@ ROCK = "#7E93C9"        # rocks, mountains: periwinkle, cool against the warm la
 LEAF = "#14B8A6"        # tree crowns: saturated teal, bluer than the lawn so trees stand out
 LEAF_DARK = "#0B7F86"   # dark tree crowns
 TRUNK = "#A4512E"       # trunks, dark wood
-SAND = "#EBC284"        # dirt roads
+SAND = "#D9C29E"        # dirt roads and shop floor: soft, big surfaces must stay calm
 SKY_HAZE = "#9FD8FF"    # distant fog
 PALE_GREY = "#8A94A6"   # painted metal (trash bin): mid cool grey
 

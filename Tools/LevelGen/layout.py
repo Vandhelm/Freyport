@@ -12,8 +12,8 @@ import random
 SCALE = 8.0 / 3.0           # 1 tuile = 5,33 m de plat a plat (2/3 de la taille initiale)
 HEX = 200.0 * SCALE         # distance entre centres voisins (uu)
 TILE_HEIGHT = 100.0 * SCALE
-RADIUS = 4                  # rayon de l'ile (en tuiles), autour de CENTER
-CENTER = (3, 3)             # cellule centrale : le magasin et les parcelles
+RADIUS = 3                  # rayon de l'ile (en tuiles), autour de CENTER
+CENTER = (2, 4)             # cellule centrale : entre le magasin et les parcelles
 SEED = 1207
 
 # Directions voisines : index k -> angle 60*k (repere Unreal)
@@ -71,7 +71,7 @@ def line(start, k, n):
     return [(q + dq * i, r + dr * i) for i in range(n)]
 
 
-ROAD_EXIT = (7, 1)          # bord est : les clients arrivent par la
+ROAD_EXIT = (5, 1)          # bord est : les clients arrivent par la
 
 
 def road_links():

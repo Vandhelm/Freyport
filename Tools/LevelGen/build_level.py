@@ -89,7 +89,9 @@ def place_customer_spawner():
             x, y = L.to_world(*L.ROAD_EXIT)
             z = a.get_actor_location().z
             ang = math.radians(L.EXIT_ANGLE)
-            a.set_actor_location(unreal.Vector(x + 67.0 * math.cos(ang), y + 67.0 * math.sin(ang), z),
+            # a little inside the road end: the road nav area stops short of the tile edge, and a
+            # customer spawned off the navmesh finds no path and stands still
+            a.set_actor_location(unreal.Vector(x - 30.0 * math.cos(ang), y - 30.0 * math.sin(ang), z),
                                  False, False)
             a.set_actor_rotation(unreal.Rotator(0.0, 0.0, L.EXIT_ANGLE + 180.0), False)
         elif a.get_actor_label() == "TrashBin":

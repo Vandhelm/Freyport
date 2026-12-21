@@ -19,6 +19,7 @@ import grass_tufts  # noqa: E402
 import cliff_lip  # noqa: E402
 import nature_scatter  # noqa: E402
 import shop_floor  # noqa: E402
+import shop_ramps  # noqa: E402
 import expansions  # noqa: E402
 import progression  # noqa: E402
 
@@ -129,6 +130,7 @@ def main():
 
     water.spawn_water()
     shop_floor.seams(floor_mat)
+    shop_ramps.build()   # la route remonte jusqu'au plancher de chaque boutique
     # ce que le joueur achete : parcelles, etageres, caisse et leurs pads (avant les touffes, qui les evitent)
     progression.main({c for e in expansions.EXPANSIONS for c in e["cells"]})
     # touffes : apres les props, pour eviter arbres et rochers

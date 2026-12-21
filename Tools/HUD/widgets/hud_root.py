@@ -3,6 +3,8 @@
   left        column of menu buttons (SettingsButton, UpgradeButton)
 
 The money is shown by /Game/UI/WBP_MoneyCounter (added by BP_TopDownController), not here.
+The crew menu opened by UpgradeButton (CrewMenu and its graph) is added by Tools/Crew/build_menu.py:
+run it again after rebuilding this widget.
 The canvas lets clicks through to the game except on the buttons; every component is
 exposed as a variable.
 """

@@ -1,5 +1,5 @@
 """Builds the HUD: imports the icons, creates the HUD Blueprints and sets the
-HUD class of the game mode.
+HUD class of the game mode (which keeps its own graph: it is not rebuilt here).
 
 Run with the editor closed:
   UnrealEditor-Cmd.exe Freyport.uproject -run=pythonscript -script="<project>/Tools/HUD/build_hud.py"
@@ -64,6 +64,28 @@ def build_widgets():
         unreal.log("[build_hud] built " + module.ASSET)
 
 
+def drop_money_pill():
+    """An older WBP_HUD had its own money pill (MoneyScale > MoneyPill, fed by SetMoney): the money
+    is WBP_MoneyCounter's job, so the pill and its event go."""
+    wbp = unreal.load_asset(cfg.HUD_WIDGET)
+    name = cfg.HUD_WIDGET.rsplit("/", 1)[1]
+    scale = unreal.find_object(None, "%s.%s:WidgetTree.MoneyScale" % (cfg.HUD_WIDGET, name))
+    ge = unreal.BlueprintGraphEditor.get_graph_editor(unreal.BlueprintEditorLibrary.find_event_graph(wbp))
+    doomed = [n for n in ge.list_all_nodes()
+              if unreal.BlueprintEditorLibrary.get_node_title(n) in ("SetMoney", "SetAmount", "Get MoneyPill")]
+    if scale is None and not doomed:
+        return
+    if doomed:
+        ge.remove_nodes(doomed)
+    if scale is not None and scale.get_parent() is not None:
+        scale.remove_from_parent()
+    unreal.BlueprintEditorLibrary.compile_blueprint(wbp)
+    if wbp.get_editor_property("status") == unreal.BlueprintStatus.BS_ERROR:
+        raise RuntimeError(cfg.HUD_WIDGET + " does not compile")
+    EAL.save_loaded_asset(wbp, only_if_is_dirty=False)
+    unreal.log("[build_hud] money pill removed from " + cfg.HUD_WIDGET)
+
+
 def use_hud_in_game_mode():
     game_mode = unreal.load_asset(cfg.GAME_MODE)
     cdo = unreal.get_default_object(unreal.BlueprintEditorLibrary.generated_class(game_mode))
@@ -75,6 +97,7 @@ def use_hud_in_game_mode():
 
 import_icons()
 build_widgets()
+drop_money_pill()
 use_hud_in_game_mode()
 for step in umg.MANUAL_STEPS:
     unreal.log_warning("[build_hud] manual step - " + step)

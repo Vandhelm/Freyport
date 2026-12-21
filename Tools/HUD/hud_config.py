@@ -34,7 +34,6 @@ def generated_class(asset_path):
 TEXT = "#FFFFFF"
 TEXT_OUTLINE = "#2A1E3A"
 PILL_BACKGROUND = ("#1E1B2E", 150)       # default pill colour: dark translucent
-MONEY_BACKGROUND = ("#2FA84F", 235)      # green money pill
 
 MENU_BUTTONS = [
     # (widget name, icon, colour)
@@ -47,7 +46,6 @@ SCREEN_MARGIN = 24
 PILL_HEIGHT = 44
 PILL_ICON = 34
 PILL_FONT = 20
-MONEY_SCALE = 1.35                       # the money pill is a scaled-up resource pill
 BUTTON_SIZE = 78
 BUTTON_ICON = 50
 BUTTON_LIP = 6                           # darker "3D" edge under each button

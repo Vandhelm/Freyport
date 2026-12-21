@@ -17,6 +17,10 @@ a new crop with its first plot, its shelf, and so on. STEPS is that tree, in ord
 
 The land for sale (expansions.py) also waits for a step (its `requires`).
 
+HIRES are the crew (Tools/Crew/create_assets.py): a worker stands hidden at its post and its pad, on
+the spot of an earlier pad (gone once bought), drops it in. The pad carries the tag `name`, which
+the Upgrade menu (Tools/Crew/build_menu.py) looks for to hire from the HUD.
+
 Rebuilt from scratch on every run: the pads and plots in the folder "Progression" and the old loose
 plots go away, the shelves and the checkout are reused by label (spawned when missing) and moved to
 their cell. build_level.py calls main() after the tiles (the grass tufts keep clear of the plots).
@@ -94,6 +98,17 @@ STEPS = [
     seeds("Potato", 6, "Bed_1", 450, "Shelf_Strawberry"),
     shelf("Potato", "SignShelf", 350),
     more("Bed3", 6, "Bed_1", 450, "Shelf_Potato"),
+]
+
+CREW_DIR = "/Game/Characters/Crew/"
+WORKER_HALF_HEIGHT = 100.0   # capsule half height (96) and a little air
+# the crew, hired once the shop runs: pad_at reuses the spot of that step's pad, the worker stands
+# at `post` ("cashier": the checkout's cashier spot, else a cell)
+HIRES = [
+    dict(name="Hire_Cashier", worker="BP_Worker_Cashier", label="CASHIER", cost=80, requires="Checkout",
+         pad_at="Checkout", post="cashier"),
+    dict(name="Hire_Carrier", worker="BP_Worker_Carrier", label="CARRIER", cost=150, requires="Shelf_Corn",
+         pad_at="Shelf_Corn", post=C(2, STREET)),
 ]
 
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -261,6 +276,38 @@ def icon_of(st):
     return lib.load_asset(DATA + "DA_" + crop).get_editor_property("BadgeIcon") if crop else None
 
 
+def post_xy(h):
+    if h["post"] == "cashier":
+        checkout = unreal.get_default_object(unreal.load_class(None, CHECKOUT_C))
+        off = checkout.get_editor_property("CashierOffset")
+        a = math.radians(S.YAW)
+        x, y = L.to_world(*S.CHECKOUT_CELL)
+        return x + off.x * math.cos(a) - off.y * math.sin(a), y + off.x * math.sin(a) + off.y * math.cos(a), S.YAW + 180
+    x, y = L.to_world(*h["post"])
+    return x, y, S.YAW
+
+
+def hire(h, by_name, pads, world):
+    """A crew pad: the worker waits hidden at its post until the pad drops it in."""
+    wx, wy, yaw = post_xy(h)
+    cls = unreal.load_class(None, f"{CREW_DIR}{h['worker']}.{h['worker']}_C")
+    w = actors.spawn_actor_from_class(cls, unreal.Vector(wx, wy, ground_z(wx, wy, world) + WORKER_HALF_HEIGHT),
+                                      unreal.Rotator(0.0, 0.0, yaw))
+    w.set_folder_path(FOLDER)
+    w.set_actor_label(f"Crew_{h['name']}")
+    x, y = pad_xy(by_name[h["pad_at"]])
+    pad = actors.spawn_actor_from_class(unreal.load_class(None, PAD_C), unreal.Vector(x, y, ground_z(x, y, world)))
+    pad.set_folder_path(FOLDER)
+    pad.set_actor_label(f"Pad_{h['name']}")
+    pad.set_editor_property("Cost", h["cost"])
+    pad.set_editor_property("Drops", [w])
+    pad.set_editor_property("Label", h["label"])
+    pad.set_editor_property("Requires", pads[h["requires"]])
+    pad.set_editor_property("tags", [h["name"]])
+    pads[h["name"]] = pad
+    out(f"{h['name']}: {h['label']} for {h['cost']}, pad where {h['pad_at']}'s was, after {h['requires']}")
+
+
 def main(expansion_cells=()):
     by_name = validate(expansion_cells)
     clear_old()
@@ -283,6 +330,8 @@ def main(expansion_cells=()):
         pads[st["name"]] = pad
         out(f"{st['name']}: {label_of(st)} for {st['cost']} at {target_cell(st)}, pad in {pad_cell(st)}"
             + (f" after {st['requires']}" if st.get("requires") else ""))
+    for h in HIRES:
+        hire(h, by_name, pads, world)
     # the player starts next to the first pad
     sx, sy = L.to_world(*L.PLAYER_START_CELL)
     for a in actors.get_all_level_actors():

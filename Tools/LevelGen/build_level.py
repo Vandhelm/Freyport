@@ -2,6 +2,8 @@
 
 Usage (apres import_kaykit.py, editeur ferme sur ce projet) :
   UnrealEditor-Cmd.exe Freyport.uproject -run=pythonscript -script="Tools/LevelGen/build_level.py"
+puis road_nav.py (la route a change). La progression (progression.py : pads d'achat, parcelles,
+etageres, caisse) est replacee apres les tuiles, les terres a vendre (expansions.py) a la fin.
 """
 import math
 import os
@@ -11,6 +13,18 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import layout as L  # noqa: E402
+import ambience  # noqa: E402
+import water  # noqa: E402
+import grass_tufts  # noqa: E402
+import cliff_lip  # noqa: E402
+import nature_scatter  # noqa: E402
+import shop_floor  # noqa: E402
+import shop_ramps  # noqa: E402
+import expansions  # noqa: E402
+import progression  # noqa: E402
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ArtDirection"))
+import outlines  # noqa: E402
 
 MAP_PATH = "/Game/Maps/Lvl_Medieval"
 TILES = "/Game/KayKit/Tiles/"
@@ -68,15 +82,36 @@ def spawn(cls, loc, rot=None, folder="Monde", label=None):
     return actor
 
 
+def place_customer_spawner():
+    """The customers come in where the street leaves the island; the trash bin stands by the fields."""
+    for a in actors.get_all_level_actors():
+        if a.get_actor_label() == "CustomerSpawner":
+            x, y = L.to_world(*L.ROAD_EXIT)
+            z = a.get_actor_location().z
+            ang = math.radians(L.EXIT_ANGLE)
+            # a little inside the road end: the road nav area stops short of the tile edge, and a
+            # customer spawned off the navmesh finds no path and stands still
+            a.set_actor_location(unreal.Vector(x - 30.0 * math.cos(ang), y - 30.0 * math.sin(ang), z),
+                                 False, False)
+            a.set_actor_rotation(unreal.Rotator(0.0, 0.0, L.EXIT_ANGLE + 180.0), False)
+        elif a.get_actor_label() == "TrashBin":
+            x, y = L.to_world(*L.TRASH_CELL)
+            a.set_actor_location(unreal.Vector(x, y, 0.0), False, False)
+
+
 def main():
     setup_collisions()
-    # regeneration : on recharge le level existant et on le vide
+    # regeneration : on recharge le level existant et on retire tout ce qui est genere.
+    # Les Blueprints poses a la main (magasin, etageres, parcelles, clients...) restent.
     if unreal.EditorAssetLibrary.does_asset_exist(MAP_PATH) and level_editor.load_level(MAP_PATH):
-        actors.destroy_actors(actors.get_all_level_actors())
+        actors.destroy_actors([a for a in actors.get_all_level_actors()
+                               if not a.get_class().get_name().endswith("_C")])
+        place_customer_spawner()
     elif not level_editor.new_level(MAP_PATH, False):
         raise RuntimeError("Impossible de creer le level")
 
     meshes = {}
+    floor_mat = shop_floor.floor_material()
     placements = L.build_layout()
     counts = {}
     for p in placements:
@@ -90,8 +125,22 @@ def main():
         else:
             z, folder = 0.0, FOLDERS["nature"]
         counts[name] = counts.get(name, 0) + 1
-        spawn_mesh(mesh, unreal.Vector(x, y, z), p["yaw"], L.SCALE * p.get("scale", 1.0),
-                   folder, f"{name}_{counts[name]:03d}")
+        actor = spawn_mesh(mesh, unreal.Vector(x, y, z), p["yaw"], L.SCALE * p.get("scale", 1.0),
+                           folder, f"{name}_{counts[name]:03d}")
+        if p.get("floor"):
+            shop_floor.paint(actor, floor_mat)
+
+    water.spawn_water()
+    shop_floor.seams(floor_mat)
+    shop_ramps.build()   # la route remonte jusqu'au plancher de chaque boutique
+    # ce que le joueur achete : parcelles, etageres, caisse et leurs pads (avant les touffes, qui les evitent)
+    progression.main({c for e in expansions.EXPANSIONS for c in e["cells"]})
+    # touffes : apres les props, pour eviter arbres et rochers
+    cliff_lip.main()
+    nature_scatter.main()
+    grass_tufts.main()
+    # terres a vendre autour de l'ile (refait aussi le rebord d'herbe face a elles)
+    expansions.main()
 
     # ---------- Eclairage / ambiance ----------
     sun = spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 3000),
@@ -110,6 +159,8 @@ def main():
     ppv = spawn(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), folder="Eclairage",
                 label="PostProcess")
     ppv.set_editor_property("unbound", True)
+    ambience.apply()
+    outlines.add_to_post_process(outlines.make_material())
 
     # ---------- Gameplay ----------
     sx, sy = L.to_world(*L.PLAYER_START_CELL)
@@ -117,7 +168,7 @@ def main():
           "Gameplay", "PlayerStart")
 
     extent = L.HEX * (L.RADIUS + 1)
-    nav = spawn(unreal.NavMeshBoundsVolume, unreal.Vector(0, 0, 0), folder="Gameplay",
+    nav = spawn(unreal.NavMeshBoundsVolume, unreal.Vector(*L.CENTER_WORLD, 0), folder="Gameplay",
                 label="NavMeshBounds")
     # la brush par defaut fait 200 uu de cote
     nav.set_actor_scale3d(unreal.Vector(extent / 100.0, extent / 100.0, 20.0))

@@ -9,6 +9,8 @@ utile (M_Gradient : une texture degradee en atlas, metallic 0, smoothness 0) ;
 il est recree ici en materiau Unreal et assigne a tous les meshes.
 Non importes : Plane.fbx et T_PrototypeGrid (sol de la scene de demo Unity).
 
+Apres l'import, lancer strip_crop_collision.py (les plantes ne doivent pas bloquer le joueur).
+
 Le script ne sert qu'a l'import : les assets crees sont sauvegardes dans Content/
 et le projet n'en depend pas.
 """

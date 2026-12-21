@@ -171,6 +171,10 @@ m.set_editor_property("relative_rotation", unreal.Rotator(roll=0.0, pitch=0.0, y
 m.set_editor_property("relative_scale3d", unreal.Vector(MESH_SCALE, MESH_SCALE, MESH_SCALE))
 mv = cdo.get_editor_property("character_movement")
 mv.set_editor_property("walkable_floor_angle", WALKABLE_FLOOR_ANGLE)  # met aussi a jour WalkableFloorZ
+# mur invisible au bord de l'ile : le joueur ne descend jamais d'un rebord (il tomberait a l'eau) ;
+# les terres achetees se posent au niveau de l'ile, donc elles restent accessibles
+mv.set_editor_property("can_walk_off_ledges", False)
+mv.set_editor_property("can_walk_off_ledges_when_crouching", False)
 BEL.compile_blueprint(char_bp)
 p("char status", char_bp.get_editor_property("status"))
 cdo = unreal.get_default_object(BEL.generated_class(char_bp))

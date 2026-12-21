@@ -36,6 +36,7 @@ ROAD_MATERIAL = "Beige"
 ROAD_NAV_CLASS = "/Game/Navigation/BP_RoadNav.BP_RoadNav_C"
 ROAD_AREA = "/Game/Navigation/NavArea_Road.NavArea_Road_C"
 LABEL = "RoadNav"
+RAMP_LABEL = "ShopDoorRamps"   # shop_ramps.py
 STEP = 25.0          # grid cell size (cm)
 HALF_HEIGHT = 18.0   # vertical half size of the boxes around the road surface (sunken roads: 27 cm)
 LEVEL = 10.0         # road heights are grouped by this step
@@ -73,6 +74,9 @@ def road_cells(world):
                 if not hit:
                     continue
                 t = hit.to_tuple()
+                if t[10] and t[10].get_owner() and t[10].get_owner().get_actor_label() == RAMP_LABEL:
+                    cells[(i, j)] = round(t[4].z / LEVEL) * LEVEL   # shop_ramps.py: road up to a floor
+                    continue
                 if t[10] != comp:      # something else covers the road: not walkable anyway
                     continue
                 key = (comp.static_mesh.get_name(), t[15])

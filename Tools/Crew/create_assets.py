@@ -8,6 +8,9 @@
                            1 carrier  harvests the ripe plants of the plots and brings them to the
                                       shelf of their crop (one crop per load, as much as the
                                       player's stack holds); a full shelf: waits at home 3 s
+                         Stopped short of its goal for STUCK_AFTER s (a customer, the player in
+                         the way): steps aside for DODGE_FOR s, a carrier also drops its plot.
+                         Fallen off the island: back home.
   BP_Worker_Cashier      CrewRole 0, blue outfit (MI_Crew_Cashier)
   BP_Worker_Carrier      CrewRole 1, orange outfit (MI_Crew_Carrier)
 
@@ -68,6 +71,11 @@ THINK_EVERY = 0.25
 SPOT_TOLERANCE = 35.0     # cashier: close enough to the cashier spot (the checkout's AttendRadius is 140)
 REACH = 20.0              # carrier harvests when its capsule enters the plot's range (like the player)
 WAIT_FULL_SHELF = 3.0
+STUCK_AFTER = 1.5         # still that long, far from the goal: step aside
+STUCK_FAR = 100.0         # "far": the goal is further than this
+DODGE_RADIUS = 300.0
+DODGE_FOR = 1.0
+FALLEN = 300.0            # this far below home: off the island, teleported home
 STENCIL_PLAYER = 3        # Tools/ArtDirection/outlines.py: thick plain navy outline
 
 
@@ -156,6 +164,8 @@ def worker_bp():
     add_var(bp, "Best", obj_t(PLOT_C), category="Crew")
     add_var(bp, "Plot", obj_t(PLOT_C), category="Crew")
     add_var(bp, "Carried", obj_t(CROP_C), category="Crew")
+    add_var(bp, "StillFor", T_REAL, category="Crew")
+    add_var(bp, "DodgeUntil", T_REAL, category="Crew")
     crop_t = obj_t(CROP_C)
     stub(bp, "Think")
     stub(bp, "MoveNear", [("Goal", T_VEC)])
@@ -180,7 +190,9 @@ def worker_bp():
     mv.set_editor_property("orient_rotation_to_movement", True)
     mv.set_editor_property("rotation_rate", unreal.Rotator(0.0, 0.0, 720.0))
     mv.set_editor_property("walkable_floor_angle", pmv.get_editor_property("walkable_floor_angle"))
-    mv.set_editor_property("can_walk_off_ledges", False)
+    # the seams between the island's hex tiles read as ledges: forbidding them stops the worker
+    # dead on some of them. The navmesh keeps it on the island; Think brings it back if it falls.
+    mv.set_editor_property("can_walk_off_ledges", True)
     d.set_editor_property("use_controller_rotation_yaw", False)
     d.set_editor_property("ai_controller_class", unreal.AIController.static_class())
     d.set_editor_property("auto_possess_ai", unreal.AutoPossessAI.PLACED_IN_WORLD_OR_SPAWNED)
@@ -211,9 +223,14 @@ def begin_play(bp):
 
 
 def move_near(bp):
-    """Walks to the navmesh point nearest Goal; asks again only for a new goal or when stopped."""
+    """Walks to the navmesh point nearest Goal; asks again only for a new goal or when stopped.
+    Stopped far from it for STUCK_AFTER s: walks to a random point nearby for DODGE_FOR s (and a
+    carrier forgets its plot), then tries again from there."""
     g, ex0, entry = new_fn(bp, "MoveNear")
     goal = pin_out(entry, "Goal")
+    dodging = g.branch(g.f("Less_DoubleDouble", A=g.now(), B=g.v("DodgeUntil")))
+    chain(ex0, dodging)
+    link(then(dodging, "then"), ex(ret(g, y=-300)))
     proj = g.call(f"{NAV}:K2_ProjectPointToNavigation", y=300, Point=goal,
                   QueryExtent=g.vec(250, 250, 400, y=450))
     target = pin_out(g.call(f"{KML}:SelectVector", y=300, A=pin_out(proj, "ProjectedLocation"), B=goal,
@@ -222,14 +239,38 @@ def move_near(bp):
                                                          v2=target)), B=30.0)
     still = g.f("Less_DoubleDouble", A=pin_out(g.call(f"{KML}:VSize", y=600, A=pin_out(
         g.call(f"{ACT}:GetVelocity", y=600)))), B=5.0)
-    b = g.branch(g.f("BooleanOR", A=moved, B=still))
+    far = g.f("Greater_DoubleDouble", y=750, A=dist2d(g, self_loc(g, 750), target, y=750), B=STUCK_FAR)
+    stuck = g.branch(g.f("BooleanAND", A=still, B=far))
+    if B.find_execute_pin(proj) and B.find_execute_pin(proj).is_valid():
+        link(then(dodging, "else"), ex(proj))
+        chain(proj, stuck)
+    else:
+        link(then(dodging, "else"), ex(stuck))
+    more = g.setv("StillFor", StillFor=g.f("Add_DoubleDouble", A=g.v("StillFor"), B=THINK_EVERY))
+    reset = g.setv("StillFor", y=200, StillFor=0.0)
+    link(then(stuck, "then"), ex(more))
+    link(then(stuck, "else"), ex(reset))
+    long_ = g.branch(g.f("GreaterEqual_DoubleDouble", A=g.v("StillFor"), B=STUCK_AFTER))
+    link(then(more), ex(long_))
+    # stuck: step aside to a random reachable point, forget the plot
+    rnd = g.call(f"{NAV}:K2_GetRandomReachablePointInRadius", y=300, Origin=self_loc(g, 450), Radius=DODGE_RADIUS)
+    spot = pin_out(rnd, "RandomLocation")
+    ctrl = pin_out(g.call("/Script/Engine.Pawn:GetController", y=450))
+    side = g.call(f"{AIH}:SimpleMoveToLocation", Controller=ctrl, Goal=spot)
+    link(then(long_, "then"), ex(side))                 # the random point query is pure
+    chain(side,
+          g.setv("LastGoal", LastGoal=spot),
+          g.setv("StillFor", StillFor=0.0),
+          g.setv("DodgeUntil", DodgeUntil=g.f("Add_DoubleDouble", A=g.now(), B=DODGE_FOR)),
+          g.setv("Plot"),
+          ret(g, y=-300))
+    # not stuck (yet): new goal, or stopped (just arrived somewhere, or pushed): ask again
+    b = g.branch(g.f("BooleanOR", A=moved, B=still), y=200)
+    link(then(long_, "else"), ex(b))
+    link(then(reset), ex(b))
     mv = g.call(f"{AIH}:SimpleMoveToLocation", Controller=pin_out(g.call("/Script/Engine.Pawn:GetController", y=450)),
                 Goal=target)
     keep = g.setv("LastGoal", LastGoal=target)
-    if B.find_execute_pin(proj) and B.find_execute_pin(proj).is_valid():
-        chain(ex0, proj, b)
-    else:
-        chain(ex0, b)
     link(then(b, "then"), ex(mv))
     chain(mv, keep)
 
@@ -237,12 +278,24 @@ def move_near(bp):
 def think(bp):
     g, ex0, _ = new_fn(bp, "Think")
     hired = g.branch(pin_out(g.call(IN_PLACE, y=300)))
+    # fallen off the island (pushed into the water...): back home before the kill Z destroys it
+    here_z = pin_out(g.call(f"{KML}:BreakVector", y=450, InVec=self_loc(g, 600)), "Z")
+    home_z = pin_out(g.call(f"{KML}:BreakVector", y=600, InVec=g.v("Home", 750)), "Z")
+    fell = g.branch(g.f("BooleanAND", y=300, A=g.v("Active", 450),
+                        B=g.f("Less_DoubleDouble", y=450, A=here_z,
+                              B=g.f("Subtract_DoubleDouble", y=600, A=home_z, B=FALLEN))))
+    back = g.call(f"{ACT}:K2_SetActorLocation", y=-300, NewLocation=g.v("Home", -150), bSweep=False, bTeleport=True)
+    halt = call_on(g, "/Script/Engine.MovementComponent:StopMovementImmediately",
+                   g.v("CharacterMovement", -150), y=-300)
+    link(then(hired, "then"), ex(fell))
+    link(then(fell, "then"), ex(back))
+    chain(back, halt, g.setv("Plot", y=-300), g.setv("StillFor", y=-300, StillFor=0.0))
     awake = g.branch(g.v("Active"))
     walk = call_on(g, f"{CMC}:SetMovementMode", g.v("CharacterMovement", 450), y=200, NewMovementMode="MOVE_Walking")
     on = g.setv("Active", y=200, Active=True)
     role = g.branch(g.f("EqualEqual_IntInt", A=g.v("CrewRole"), B=0))
     chain(ex0, hired)
-    link(then(hired, "then"), ex(awake))
+    link(then(fell, "else"), ex(awake))
     link(then(awake, "else"), ex(walk))
     chain(walk, on, role)
     link(then(awake, "then"), ex(role))

@@ -19,3 +19,12 @@ based on the "money stack" icon by Lorc from [game-icons.net](https://game-icons
 licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 
 Changes: recoloured green with a dark green outline.
+
+## Music
+
+"Garden Fight" chiptune by ncone (`Content/Audio/Music/MS_MainTheme`).
+
+## Sound effects
+
+Sound effects in `Content/Audio/SFX` come from "Cozy Farm SFX" and "Cozy Jingles" by
+Bramble & Byte (royalty-free, credit appreciated).
